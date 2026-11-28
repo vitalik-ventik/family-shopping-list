@@ -117,6 +117,7 @@ class FirebaseSyncManager {
         storageBucket: urlPayload.storageBucket || '',
         messagingSenderId: urlPayload.messagingSenderId || '',
         authDomain: urlPayload.authDomain || '',
+        pushWorkerUrl: urlPayload.pushWorkerUrl || '',
         groupId: urlPayload.groupId || 'my-family',
         isConfigured: Boolean(urlPayload.apiKey && urlPayload.projectId),
         mode: urlPayload.apiKey && urlPayload.projectId ? 'firebase' : 'demo',
@@ -141,6 +142,7 @@ class FirebaseSyncManager {
         if (parsed && parsed.projectId) {
           return {
             ...parsed,
+            pushWorkerUrl: parsed.pushWorkerUrl || '',
             isConfigured: true,
             mode: parsed.mode || 'firebase',
             groupId: parsed.groupId?.trim() || 'my-family',
@@ -159,6 +161,7 @@ class FirebaseSyncManager {
       messagingSenderId: '',
       storageBucket: '',
       authDomain: '',
+      pushWorkerUrl: '',
       groupId: 'my-family',
       isConfigured: false,
       mode: 'demo',
@@ -580,6 +583,7 @@ class FirebaseSyncManager {
       storageBucket: (config.storageBucket || '').trim(),
       messagingSenderId: (config.messagingSenderId || '').trim(),
       authDomain: (config.authDomain || '').trim(),
+      pushWorkerUrl: (config.pushWorkerUrl || '').trim().replace(/\/+$/, ''),
       groupId: (config.groupId || '').trim() || 'my-family',
     };
     this.currentConfig = normalized;
@@ -654,6 +658,7 @@ class FirebaseSyncManager {
         const itemRef = doc(this.firestore, 'family_groups', groupId, 'items', id);
         const { id: _, ...data } = newItem;
         await setDoc(itemRef, sanitizeForFirestore(data));
+        this.notifyPushWorker(newItem, groupId);
         return id;
       } catch (err) {
         console.error('Firestore addItem failed, writing to local cache:', err);
@@ -665,6 +670,28 @@ class FirebaseSyncManager {
     this.saveLocalCache();
     this.itemsListeners.forEach((l) => l([...this.cachedItems]));
     return id;
+  }
+
+  private notifyPushWorker(item: ShoppingItem, groupId: string) {
+    const workerUrl = (this.currentConfig.pushWorkerUrl || '').trim().replace(/\/+$/, '');
+    if (!workerUrl || typeof fetch !== 'function') return;
+
+    fetch(workerUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        groupId,
+        projectId: this.currentConfig.projectId,
+        itemId: item.id,
+        itemTitle: item.title,
+        quantity: item.quantity || 1,
+        unit: item.unit || 'pcs',
+        urgent: Boolean(item.urgent),
+        addedBy: item.addedBy || '',
+      }),
+    }).catch(() => {
+      // Best-effort instant push dispatch; background sync stays active as fallback
+    });
   }
 
   public async updateItem(id: string, updates: Partial<ShoppingItem>): Promise<void> {

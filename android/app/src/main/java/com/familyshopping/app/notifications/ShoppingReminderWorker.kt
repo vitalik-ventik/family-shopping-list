@@ -12,6 +12,7 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.familyshopping.app.MainActivity
 import com.familyshopping.app.R
+import com.familyshopping.app.data.local.PreferencesManager
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.firestore.FirebaseFirestore
@@ -40,6 +41,9 @@ class ShoppingReminderWorker(
     }
 
     override suspend fun doWork(): Result {
+        if (!PreferencesManager(context).getNotificationsEnabled()) {
+            return Result.success()
+        }
         val scheduleId = inputData.getString(KEY_SCHEDULE_ID) ?: "default_schedule"
         val scheduleTitle = inputData.getString(KEY_SCHEDULE_TITLE) ?: "Shopping Reminder"
         val categoryIdsArray = inputData.getStringArray(KEY_CATEGORY_IDS) ?: emptyArray()

@@ -70,9 +70,10 @@ dependencies {
     // Android WorkManager (For scheduled background notification checks)
     implementation("androidx.work:work-runtime-ktx:2.10.0")
 
-    // Firebase Firestore (Platform BoM)
+    // Firebase Firestore & Cloud Messaging (Platform BoM)
     implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
     implementation("com.google.firebase:firebase-firestore-ktx")
+    implementation("com.google.firebase:firebase-messaging-ktx")
     implementation("com.google.firebase:firebase-common-ktx")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")

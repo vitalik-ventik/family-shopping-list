@@ -148,6 +148,9 @@ export interface TranslationSchema {
   apiKeyLabel: string;
   appIdLabel: string;
   storageBucketLabel: string;
+  messagingSenderIdLabel: string;
+  pushWorkerUrlLabel: string;
+  pushWorkerUrlHint: string;
   qrPairingTitle: string;
   qrPairingDesc: (groupId: string) => string;
   testConnectionBtn: string;
@@ -337,6 +340,9 @@ export const translations: Record<SupportedLocale, TranslationSchema> = {
     apiKeyLabel: 'API Key (Web / Android) *',
     appIdLabel: 'App ID *',
     storageBucketLabel: 'Storage Bucket (Optional)',
+    messagingSenderIdLabel: 'Messaging Sender ID (Optional)',
+    pushWorkerUrlLabel: 'Instant Push Worker URL (Optional)',
+    pushWorkerUrlHint: 'Cloudflare Worker URL deployed via GitHub Actions for instant Android FCM pushes.',
     qrPairingTitle: 'Instant Phone Pairing QR Code',
     qrPairingDesc: (groupId) => `Scan this QR code with the companion Android app on your phone. It imports your API credentials and Group ID (${groupId}) instantly without typing!`,
     testConnectionBtn: 'Test Connection',
@@ -548,6 +554,9 @@ export const translations: Record<SupportedLocale, TranslationSchema> = {
     apiKeyLabel: 'API Key (Web / Android) *',
     appIdLabel: 'App ID *',
     storageBucketLabel: 'Storage Bucket (Необов\'язково)',
+    messagingSenderIdLabel: 'Messaging Sender ID (Необов\'язково)',
+    pushWorkerUrlLabel: 'URL Push-воркера (Необов\'язково)',
+    pushWorkerUrlHint: 'Адреса Cloudflare Worker із GitHub Actions для миттєвих FCM-сповіщень на Android.',
     qrPairingTitle: 'QR-код для миттєвого підключення телефону',
     qrPairingDesc: (groupId) => `Відскануйте цей QR-код камерою в додатку на Android. Він миттєво імпортує всі ключі та ID сім'ї (${groupId}) без ручного введення!`,
     testConnectionBtn: 'Тест підключення',
@@ -759,6 +768,9 @@ export const translations: Record<SupportedLocale, TranslationSchema> = {
     apiKeyLabel: 'API Key (Web / Android) *',
     appIdLabel: 'App ID *',
     storageBucketLabel: 'Storage Bucket (необязательно)',
+    messagingSenderIdLabel: 'Messaging Sender ID (необязательно)',
+    pushWorkerUrlLabel: 'URL Push-воркера (необязательно)',
+    pushWorkerUrlHint: 'Адрес Cloudflare Worker из GitHub Actions для мгновенных FCM-уведомлений на Android.',
     qrPairingTitle: 'QR-код для мгновенного подключения телефона',
     qrPairingDesc: (groupId) => `Отсканируйте этот QR-код в Android-приложении — ключи и ID группы (${groupId}) импортируются автоматически.`,
     testConnectionBtn: 'Проверить подключение',

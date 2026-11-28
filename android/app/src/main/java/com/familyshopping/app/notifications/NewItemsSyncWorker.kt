@@ -29,6 +29,9 @@ class NewItemsSyncWorker(
 
     override suspend fun doWork(): Result {
         val prefs = PreferencesManager(context)
+        if (!prefs.getNotificationsEnabled()) {
+            return Result.success()
+        }
         val config = prefs.getFirebaseConfig()
 
         val apiKey = config.apiKey.trim()

@@ -61,6 +61,7 @@ data class FirebaseConfig(
     val appId: String = "",
     val storageBucket: String = "",
     val messagingSenderId: String = "",
+    val pushWorkerUrl: String = "",
     val groupId: String = "default-family",
     val isConfigured: Boolean = false
 )

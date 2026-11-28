@@ -24,6 +24,7 @@ class PreferencesManager(context: Context) {
         private const val KEY_APP_ID = "firebase_app_id"
         private const val KEY_STORAGE_BUCKET = "firebase_storage_bucket"
         private const val KEY_SENDER_ID = "firebase_sender_id"
+        private const val KEY_PUSH_WORKER_URL = "firebase_push_worker_url"
         private const val KEY_GROUP_ID = "firebase_group_id"
         private const val KEY_IS_CONFIGURED = "firebase_is_configured"
         private const val KEY_USER_NAME = "user_display_name"
@@ -37,6 +38,9 @@ class PreferencesManager(context: Context) {
         private const val KEY_THEME_MODE = "pref_theme_mode"
         private const val KEY_COLOR_SCHEME_ID = "pref_color_scheme_id"
         private const val KEY_CATEGORY_BG_ENABLED = "pref_category_bg_enabled"
+        private const val KEY_NOTIFICATIONS_ENABLED = "pref_notifications_enabled"
+        private const val KEY_DEVICE_ID = "pref_device_id"
+        private const val KEY_FCM_TOKEN = "pref_fcm_token"
     }
 
     fun saveFirebaseConfig(config: FirebaseConfig) {
@@ -46,6 +50,7 @@ class PreferencesManager(context: Context) {
             putString(KEY_APP_ID, config.appId)
             putString(KEY_STORAGE_BUCKET, config.storageBucket)
             putString(KEY_SENDER_ID, config.messagingSenderId)
+            putString(KEY_PUSH_WORKER_URL, config.pushWorkerUrl.trim().trimEnd('/'))
             putString(KEY_GROUP_ID, config.groupId.ifBlank { "default-family" })
             putBoolean(
                 KEY_IS_CONFIGURED,
@@ -61,6 +66,7 @@ class PreferencesManager(context: Context) {
         val appId = prefs.getString(KEY_APP_ID, "") ?: ""
         val storageBucket = prefs.getString(KEY_STORAGE_BUCKET, "") ?: ""
         val senderId = prefs.getString(KEY_SENDER_ID, "") ?: ""
+        val pushWorkerUrl = prefs.getString(KEY_PUSH_WORKER_URL, "") ?: ""
         val groupId = prefs.getString(KEY_GROUP_ID, "default-family") ?: "default-family"
         val isConfigured = prefs.getBoolean(KEY_IS_CONFIGURED, false)
 
@@ -70,6 +76,7 @@ class PreferencesManager(context: Context) {
             appId = appId,
             storageBucket = storageBucket,
             messagingSenderId = senderId,
+            pushWorkerUrl = pushWorkerUrl,
             groupId = groupId,
             isConfigured = isConfigured
         )
@@ -205,6 +212,26 @@ class PreferencesManager(context: Context) {
 
     fun setCategoryBackgroundsEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_CATEGORY_BG_ENABLED, enabled).apply()
+    }
+
+    fun getNotificationsEnabled(): Boolean = prefs.getBoolean(KEY_NOTIFICATIONS_ENABLED, true)
+
+    fun setNotificationsEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_NOTIFICATIONS_ENABLED, enabled).apply()
+    }
+
+    fun getOrCreateDeviceId(): String {
+        val existing = prefs.getString(KEY_DEVICE_ID, null)?.trim()
+        if (!existing.isNullOrEmpty()) return existing
+        val created = "android_${java.util.UUID.randomUUID()}"
+        prefs.edit().putString(KEY_DEVICE_ID, created).apply()
+        return created
+    }
+
+    fun getFcmToken(): String = prefs.getString(KEY_FCM_TOKEN, "") ?: ""
+
+    fun setFcmToken(token: String) {
+        prefs.edit().putString(KEY_FCM_TOKEN, token).apply()
     }
 
     fun getKnownItemIds(groupKey: String): Set<String> {

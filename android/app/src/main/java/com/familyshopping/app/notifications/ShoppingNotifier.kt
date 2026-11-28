@@ -22,6 +22,8 @@ object ShoppingNotifier {
 
     fun showNewItemsNotification(context: Context, newItems: List<ShoppingItem>) {
         if (newItems.isEmpty()) return
+        val prefs = PreferencesManager(context)
+        if (!prefs.getNotificationsEnabled()) return
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(

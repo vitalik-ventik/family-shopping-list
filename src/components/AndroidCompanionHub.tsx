@@ -211,6 +211,7 @@ export const AndroidCompanionHub: React.FC<AndroidCompanionHubProps> = ({
   const [simThemeMode, setSimThemeMode] = useState<SimThemeMode>('light');
   const [simColorScheme, setSimColorScheme] = useState<SimColorSchemeId>('graphite');
   const [simCategoryBgEnabled, setSimCategoryBgEnabled] = useState(true);
+  const [simNotificationsEnabled, setSimNotificationsEnabled] = useState(true);
   const [simShowAddedBy, setSimShowAddedBy] = useState(true);
   const [simShowTimestamps, setSimShowTimestamps] = useState(true);
 
@@ -1282,6 +1283,37 @@ export const AndroidCompanionHub: React.FC<AndroidCompanionHubProps> = ({
                         </label>
                       </div>
 
+                      {/* Notifications Toggle */}
+                      <div
+                        className={`p-2.5 rounded-lg border space-y-1.5 ${
+                          simDark
+                            ? 'bg-zinc-900 border-zinc-800 text-zinc-100'
+                            : 'bg-white border-neutral-200 text-neutral-800'
+                        }`}
+                      >
+                        <label className="flex items-center justify-between gap-2 text-[10px] cursor-pointer">
+                          <span className="font-medium">
+                            {locale === 'ru'
+                              ? 'Уведомления о покупках'
+                              : locale === 'en'
+                                ? 'Shopping notifications'
+                                : 'Сповіщення про покупки'}
+                          </span>
+                          <input
+                            type="checkbox"
+                            checked={simNotificationsEnabled}
+                            onChange={(e) => setSimNotificationsEnabled(e.target.checked)}
+                          />
+                        </label>
+                        <div className={`text-[9px] leading-tight ${simDark ? 'text-zinc-400' : 'text-neutral-500'}`}>
+                          {locale === 'ru'
+                            ? 'Push-уведомления и напоминания на этом устройстве'
+                            : locale === 'en'
+                              ? 'Instant push & scheduled reminders on this device'
+                              : 'Миттєві push та нагадування на цьому пристрої'}
+                        </div>
+                      </div>
+
                       <div
                         className={`p-2.5 rounded-lg border space-y-1 ${
                           simDark
@@ -1801,9 +1833,22 @@ export const AndroidCompanionHub: React.FC<AndroidCompanionHubProps> = ({
             </p>
           </div>
 
+          <div className="py-4 space-y-1">
+            <div className="text-xs font-semibold text-neutral-900">
+              04. {locale === 'uk' ? 'Миттєві Push-сповіщення (Cloudflare + GitHub Actions)' : locale === 'ru' ? 'Мгновенные Push-уведомления (Cloudflare + GitHub Actions)' : 'Instant FCM Push (Cloudflare Worker + GitHub Actions)'}
+            </div>
+            <p className="text-xs text-neutral-500 leading-relaxed">
+              {locale === 'uk'
+                ? 'Додайте 3 секрети в GitHub → Settings → Secrets → Actions: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID та FIREBASE_SERVICE_ACCOUNT (JSON ключа сервіс-акаунта Firebase). GitHub Actions автоматично задеплоїть воркер безкоштовно, а його URL вставте в Налаштування → URL Push-воркера.'
+                : locale === 'ru'
+                  ? 'Добавьте 3 секрета в GitHub → Settings → Secrets → Actions: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID и FIREBASE_SERVICE_ACCOUNT (JSON ключа сервис-аккаунта Firebase). GitHub Actions бесплатно развернёт воркер автоматически, а полученный URL укажите в Настройки → URL Push-воркера.'
+                  : 'Add 3 secrets under GitHub → Settings → Secrets → Actions: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, and FIREBASE_SERVICE_ACCOUNT (Firebase service account JSON). GitHub Actions deploys the Cloudflare Worker automatically; paste the Worker URL into Settings → Instant Push Worker URL.'}
+            </p>
+          </div>
+
           <div className="pt-4 space-y-2">
             <div className="text-xs font-semibold text-neutral-900">
-              04. {locale === 'uk' ? 'Тест WorkManager через ADB' : locale === 'ru' ? 'Тест WorkManager через ADB' : 'Test WorkManager via ADB'}
+              05. {locale === 'uk' ? 'Тест WorkManager через ADB' : locale === 'ru' ? 'Тест WorkManager через ADB' : 'Test WorkManager via ADB'}
             </div>
             <pre className="p-3 bg-neutral-950 rounded-lg font-mono text-xs text-neutral-300 overflow-x-auto">
               adb shell cmd jobscheduler run -f com.familyshopping.app [JOB_ID]

@@ -7,6 +7,7 @@ export interface PairingPayload {
   storageBucket?: string;
   messagingSenderId?: string;
   authDomain?: string;
+  pushWorkerUrl?: string;
   groupId: string;
   mode?: 'firebase' | 'demo';
 }
@@ -39,6 +40,7 @@ export function buildPairingPayload(config: FirebaseConfig): PairingPayload {
     storageBucket: config.storageBucket || '',
     messagingSenderId: config.messagingSenderId || '',
     authDomain: config.authDomain || '',
+    pushWorkerUrl: config.pushWorkerUrl || '',
     groupId: config.groupId?.trim() || 'my-family',
     mode: config.mode || 'firebase',
   };
@@ -72,6 +74,7 @@ export function parsePairingTokenFromUrl(): PairingPayload | null {
       storageBucket: parsed.storageBucket || '',
       messagingSenderId: parsed.messagingSenderId || '',
       authDomain: parsed.authDomain || '',
+      pushWorkerUrl: parsed.pushWorkerUrl || '',
       groupId: parsed.groupId?.trim() || 'my-family',
       mode: parsed.apiKey && parsed.projectId ? 'firebase' : parsed.mode || 'demo',
     };

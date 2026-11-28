@@ -8,6 +8,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import com.familyshopping.app.data.local.PreferencesManager
 import com.familyshopping.app.data.model.NotificationSchedule
 import java.util.Calendar
 import java.util.concurrent.TimeUnit
@@ -21,7 +22,7 @@ object NotificationScheduler {
         val workManager = WorkManager.getInstance(context)
         val uniqueWorkName = "shopping_reminder_${schedule.id}"
 
-        if (!schedule.active) {
+        if (!schedule.active || !PreferencesManager(context).getNotificationsEnabled()) {
             workManager.cancelUniqueWork(uniqueWorkName)
             return
         }
@@ -82,6 +83,10 @@ object NotificationScheduler {
     }
 
     fun scheduleBackgroundItemSync(context: Context) {
+        if (!PreferencesManager(context).getNotificationsEnabled()) {
+            cancelBackgroundItemSync(context)
+            return
+        }
         val workRequest = PeriodicWorkRequestBuilder<NewItemsSyncWorker>(
             15, TimeUnit.MINUTES
         )

@@ -49,6 +49,7 @@ class MainActivity : ComponentActivity() {
             var showAddedBy by remember { mutableStateOf(prefs.getShowAddedBy()) }
             var showTimestamps by remember { mutableStateOf(prefs.getShowTimestamps()) }
             var categoryBackgroundsEnabled by remember { mutableStateOf(prefs.getCategoryBackgroundsEnabled()) }
+            var notificationsEnabled by remember { mutableStateOf(prefs.getNotificationsEnabled()) }
             var userName by remember { mutableStateOf(prefs.getUserName()) }
 
             FamilyShoppingTheme(
@@ -159,6 +160,7 @@ class MainActivity : ComponentActivity() {
                             showAddedBy = showAddedBy,
                             showTimestamps = showTimestamps,
                             categoryBackgroundsEnabled = categoryBackgroundsEnabled,
+                            notificationsEnabled = notificationsEnabled,
                             currentUserName = userName,
                             onChangeLanguage = { newLang ->
                                 prefs.setLanguage(newLang)
@@ -183,6 +185,13 @@ class MainActivity : ComponentActivity() {
                             onChangeCategoryBackgrounds = { enabled ->
                                 prefs.setCategoryBackgroundsEnabled(enabled)
                                 categoryBackgroundsEnabled = enabled
+                            },
+                            onChangeNotificationsEnabled = { enabled ->
+                                if (enabled) {
+                                    ensureNotificationPermission()
+                                }
+                                notificationsEnabled = enabled
+                                repository.updateNotificationPreference(enabled)
                             },
                             onChangeUserName = { name ->
                                 val clean = name.trim().ifBlank { "Android" }

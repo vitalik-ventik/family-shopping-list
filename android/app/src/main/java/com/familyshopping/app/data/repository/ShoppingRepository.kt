@@ -16,11 +16,20 @@ import com.google.firebase.FirebaseOptions
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Source
+import com.google.firebase.messaging.FirebaseMessaging
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.Collections
 import java.util.Locale
 
@@ -56,6 +65,7 @@ class ShoppingRepository(private val context: Context) {
 
     private val locallyCreatedIds = Collections.synchronizedSet(mutableSetOf<String>())
     private var activeGroupKey: String = ""
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     init {
         if (!initializeFirestore()) {
@@ -73,7 +83,7 @@ class ShoppingRepository(private val context: Context) {
         val projectId = config.projectId.trim()
         val appId = config.appId.trim()
         val storageBucket = config.storageBucket.trim()
-        val senderId = config.messagingSenderId.trim()
+        val senderId = resolveSenderId(config)
 
         if (!config.isConfigured || projectId.isBlank() || apiKey.isBlank() || appId.isBlank()) {
             firestoreInstance = null
@@ -88,6 +98,8 @@ class ShoppingRepository(private val context: Context) {
             val groupId = normalizedGroupId(config)
             activeGroupKey = "${projectId}_$groupId"
             val appName = "app_${projectId}_$groupId"
+
+            ensureDefaultFirebaseAppForFcm(apiKey, projectId, appId, storageBucket, senderId)
 
             val existingApp = try {
                 FirebaseApp.getInstance(appName)
@@ -115,6 +127,7 @@ class ShoppingRepository(private val context: Context) {
             _syncError.value = null
             _isConnected.value = true
             attachListeners(firestore, groupId, projectId)
+            registerFcmDeviceToken(firestore, groupId, senderId)
             NotificationScheduler.scheduleBackgroundItemSync(context)
             true
         } catch (e: Exception) {
@@ -124,6 +137,111 @@ class ShoppingRepository(private val context: Context) {
             _syncError.value = e.localizedMessage
             false
         }
+    }
+
+    private fun resolveSenderId(config: FirebaseConfig): String {
+        val explicit = config.messagingSenderId.trim()
+        if (explicit.isNotBlank()) return explicit
+        return config.appId.trim().split(":").getOrNull(1)?.trim().orEmpty()
+    }
+
+    private fun ensureDefaultFirebaseAppForFcm(
+        apiKey: String,
+        projectId: String,
+        appId: String,
+        storageBucket: String,
+        senderId: String
+    ) {
+        if (senderId.isBlank()) return
+        runCatching {
+            val defaultApp = FirebaseApp.getApps(context)
+                .firstOrNull { it.name == FirebaseApp.DEFAULT_APP_NAME }
+            if (defaultApp != null) {
+                val opts = defaultApp.options
+                val matches = opts.apiKey == apiKey &&
+                    opts.projectId == projectId &&
+                    opts.applicationId == appId &&
+                    opts.gcmSenderId == senderId
+                if (matches) return
+                defaultApp.delete()
+            }
+            createFirebaseApp(
+                FirebaseApp.DEFAULT_APP_NAME,
+                apiKey,
+                projectId,
+                appId,
+                storageBucket,
+                senderId
+            )
+        }.onFailure { err ->
+            Log.w("ShoppingRepository", "Default FCM FirebaseApp init skipped", err)
+        }
+    }
+
+    private fun registerFcmDeviceToken(
+        firestore: FirebaseFirestore,
+        groupId: String,
+        senderId: String
+    ) {
+        if (senderId.isBlank()) return
+        runCatching {
+            FirebaseMessaging.getInstance().token
+                .addOnSuccessListener { token ->
+                    val cleanToken = token?.trim().orEmpty()
+                    if (cleanToken.isEmpty()) return@addOnSuccessListener
+                    prefs.setFcmToken(cleanToken)
+                    val deviceId = prefs.getOrCreateDeviceId()
+                    firestore.collection("family_groups")
+                        .document(groupId)
+                        .collection("devices")
+                        .document(deviceId)
+                        .set(
+                            mapOf(
+                                "token" to cleanToken,
+                                "enabled" to prefs.getNotificationsEnabled(),
+                                "platform" to "android",
+                                "updatedAt" to System.currentTimeMillis()
+                            ),
+                            SetOptions.merge()
+                        )
+                }
+                .addOnFailureListener { err ->
+                    Log.w("ShoppingRepository", "Unable to obtain FCM token", err)
+                }
+        }
+    }
+
+    fun updateNotificationPreference(enabled: Boolean) {
+        prefs.setNotificationsEnabled(enabled)
+        if (enabled) {
+            NotificationScheduler.scheduleBackgroundItemSync(context)
+            prefs.getSchedules().forEach { schedule ->
+                NotificationScheduler.scheduleReminder(context, schedule)
+            }
+        } else {
+            NotificationScheduler.cancelBackgroundItemSync(context)
+            prefs.getSchedules().forEach { schedule ->
+                NotificationScheduler.cancelReminder(context, schedule.id)
+            }
+        }
+
+        val firestore = firestoreInstance ?: return
+        val groupId = normalizedGroupId(prefs.getFirebaseConfig())
+        val deviceId = prefs.getOrCreateDeviceId()
+        val fcmToken = prefs.getFcmToken().trim()
+        val update = hashMapOf<String, Any>(
+            "enabled" to enabled,
+            "platform" to "android",
+            "updatedAt" to System.currentTimeMillis()
+        )
+        if (fcmToken.isNotEmpty()) {
+            update["token"] = fcmToken
+        }
+        firestore.collection("family_groups")
+            .document(groupId)
+            .collection("devices")
+            .document(deviceId)
+            .set(update, SetOptions.merge())
     }
 
     private fun createFirebaseApp(
@@ -453,13 +571,57 @@ class ShoppingRepository(private val context: Context) {
             _items.value = listOf(item) + _items.value
             return
         }
-        val groupId = normalizedGroupId(prefs.getFirebaseConfig())
+        val config = prefs.getFirebaseConfig()
+        val groupId = normalizedGroupId(config)
         firestore.collection("family_groups")
             .document(groupId)
             .collection("items")
             .document(item.id)
             .set(item.toFirestoreMap())
             .await()
+
+        notifyPushWorkerAsync(config, groupId, item)
+    }
+
+    private fun notifyPushWorkerAsync(
+        config: FirebaseConfig,
+        groupId: String,
+        item: ShoppingItem
+    ) {
+        val workerUrl = config.pushWorkerUrl.trim().trimEnd('/')
+        if (workerUrl.isEmpty()) return
+
+        val payload = JSONObject().apply {
+            put("groupId", groupId)
+            put("projectId", config.projectId.trim())
+            put("itemId", item.id)
+            put("itemTitle", item.title)
+            put("quantity", item.quantity)
+            put("unit", item.unit)
+            put("urgent", item.urgent)
+            put("addedBy", item.addedBy ?: "")
+            val ownToken = prefs.getFcmToken().trim()
+            if (ownToken.isNotEmpty()) {
+                put("excludeToken", ownToken)
+            }
+        }.toString()
+
+        ioScope.launch {
+            runCatching {
+                val conn = (URL(workerUrl).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 5000
+                    readTimeout = 5000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                }
+                conn.outputStream.use { out ->
+                    out.write(payload.toByteArray(Charsets.UTF_8))
+                }
+                conn.responseCode
+                conn.disconnect()
+            }
+        }
     }
 
     private fun mergeRecentFromItems(items: List<ShoppingItem>) {

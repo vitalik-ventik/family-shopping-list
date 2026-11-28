@@ -82,6 +82,7 @@ fun SettingsScreen(
     showAddedBy: Boolean,
     showTimestamps: Boolean,
     categoryBackgroundsEnabled: Boolean,
+    notificationsEnabled: Boolean,
     currentUserName: String,
     onChangeLanguage: (String) -> Unit,
     onChangeThemeMode: (String) -> Unit,
@@ -89,6 +90,7 @@ fun SettingsScreen(
     onChangeShowAddedBy: (Boolean) -> Unit,
     onChangeShowTimestamps: (Boolean) -> Unit,
     onChangeCategoryBackgrounds: (Boolean) -> Unit,
+    onChangeNotificationsEnabled: (Boolean) -> Unit,
     onChangeUserName: (String) -> Unit,
     onTestConfig: suspend (FirebaseConfig) -> Result<String>,
     onSaveConfig: (FirebaseConfig) -> Unit,
@@ -108,6 +110,8 @@ fun SettingsScreen(
     var projectId by remember { mutableStateOf(currentConfig.projectId) }
     var appId by remember { mutableStateOf(currentConfig.appId) }
     var storageBucket by remember { mutableStateOf(currentConfig.storageBucket) }
+    var messagingSenderId by remember { mutableStateOf(currentConfig.messagingSenderId) }
+    var pushWorkerUrl by remember { mutableStateOf(currentConfig.pushWorkerUrl) }
     var groupId by remember { mutableStateOf(currentConfig.groupId) }
     var userNameInput by remember { mutableStateOf(currentUserName) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
@@ -120,6 +124,8 @@ fun SettingsScreen(
         projectId = projectId.trim(),
         appId = appId.trim(),
         storageBucket = storageBucket.trim(),
+        messagingSenderId = messagingSenderId.trim(),
+        pushWorkerUrl = pushWorkerUrl.trim().trimEnd('/'),
         groupId = groupId.trim().ifBlank { "default-family" },
         isConfigured = apiKey.isNotBlank() && projectId.isNotBlank() && appId.isNotBlank()
     )
@@ -189,12 +195,16 @@ fun SettingsScreen(
             val scannedProjectId = obj.optString("projectId", "").trim()
             val scannedAppId = obj.optString("appId", "").trim()
             val scannedBucket = obj.optString("storageBucket", "").trim()
+            val scannedSenderId = obj.optString("messagingSenderId", "").trim()
+            val scannedPushWorkerUrl = obj.optString("pushWorkerUrl", "").trim().trimEnd('/')
             val scannedGroupId = obj.optString("groupId", "my-family").trim().ifBlank { "my-family" }
 
             apiKey = scannedApiKey
             projectId = scannedProjectId
             appId = scannedAppId
             storageBucket = scannedBucket
+            messagingSenderId = scannedSenderId
+            pushWorkerUrl = scannedPushWorkerUrl
             groupId = scannedGroupId
 
             val newCfg = FirebaseConfig(
@@ -202,6 +212,8 @@ fun SettingsScreen(
                 projectId = scannedProjectId,
                 appId = scannedAppId,
                 storageBucket = scannedBucket,
+                messagingSenderId = scannedSenderId,
+                pushWorkerUrl = scannedPushWorkerUrl,
                 groupId = scannedGroupId,
                 isConfigured = scannedApiKey.isNotBlank() && scannedProjectId.isNotBlank() && scannedAppId.isNotBlank()
             )
@@ -486,6 +498,52 @@ fun SettingsScreen(
                 }
             }
 
+            // Notifications Toggle Card
+            Card(
+                colors = CardDefaults.cardColors(containerColor = extended.infoCardSurface),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = AppStrings.notificationsSectionTitle(currentLanguage),
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                        color = extended.titleText
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 10.dp)
+                        ) {
+                            Text(
+                                text = AppStrings.notificationsEnabledLabel(currentLanguage),
+                                fontSize = 13.sp,
+                                color = extended.titleText
+                            )
+                            Text(
+                                text = AppStrings.notificationsEnabledDesc(currentLanguage),
+                                fontSize = 11.sp,
+                                lineHeight = 14.sp,
+                                color = extended.mutedText
+                            )
+                        }
+                        Switch(
+                            checked = notificationsEnabled,
+                            onCheckedChange = onChangeNotificationsEnabled
+                        )
+                    }
+                }
+            }
+
             Button(
                 onClick = { startQrScan() },
                 enabled = !isSaving,
@@ -560,6 +618,24 @@ fun SettingsScreen(
                 value = storageBucket,
                 onValueChange = { storageBucket = it },
                 label = { Text("Storage Bucket (Optional)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            OutlinedTextField(
+                value = messagingSenderId,
+                onValueChange = { messagingSenderId = it },
+                label = { Text(AppStrings.senderIdLabel(currentLanguage)) },
+                placeholder = { Text("123456789012") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            OutlinedTextField(
+                value = pushWorkerUrl,
+                onValueChange = { pushWorkerUrl = it },
+                label = { Text(AppStrings.pushWorkerUrlLabel(currentLanguage)) },
+                placeholder = { Text("https://familycart-push-worker.yourname.workers.dev") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )

@@ -36,6 +36,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     currentConfig.messagingSenderId || ''
   );
   const [authDomain, setAuthDomain] = useState(currentConfig.authDomain || '');
+  const [pushWorkerUrl, setPushWorkerUrl] = useState(currentConfig.pushWorkerUrl || '');
   const [groupId, setGroupId] = useState(currentConfig.groupId || 'my-family');
   const [mode, setMode] = useState<'firebase' | 'demo'>(currentConfig.mode || 'demo');
 
@@ -58,6 +59,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setStorageBucket(currentConfig.storageBucket || '');
     setMessagingSenderId(currentConfig.messagingSenderId || '');
     setAuthDomain(currentConfig.authDomain || '');
+    setPushWorkerUrl(currentConfig.pushWorkerUrl || '');
     setGroupId(currentConfig.groupId || 'my-family');
     setMode(currentConfig.mode || 'demo');
   }, [currentConfig]);
@@ -70,6 +72,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       storageBucket,
       messagingSenderId,
       authDomain,
+      pushWorkerUrl,
       groupId: groupId.trim() || 'my-family',
       isConfigured: Boolean(apiKey && projectId),
       mode,
@@ -79,7 +82,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     QRCode.toDataURL(url, { width: 180, margin: 1 })
       .then((dataUrl) => setQrCodeDataUrl(dataUrl))
       .catch((err) => console.error('Failed to generate QR code', err));
-  }, [apiKey, projectId, appId, storageBucket, messagingSenderId, authDomain, groupId, mode]);
+  }, [apiKey, projectId, appId, storageBucket, messagingSenderId, authDomain, pushWorkerUrl, groupId, mode]);
 
   if (!isOpen) return null;
 
@@ -119,6 +122,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       if (parsed.storageBucket) setStorageBucket(parsed.storageBucket);
       if (parsed.messagingSenderId) setMessagingSenderId(parsed.messagingSenderId);
       if (parsed.authDomain) setAuthDomain(parsed.authDomain);
+      if (parsed.pushWorkerUrl) setPushWorkerUrl(parsed.pushWorkerUrl);
       if (parsed.groupId) setGroupId(parsed.groupId);
 
       setMode('firebase');
@@ -216,6 +220,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       storageBucket: storageBucket.trim(),
       messagingSenderId: messagingSenderId.trim(),
       authDomain: authDomain.trim(),
+      pushWorkerUrl: pushWorkerUrl.trim().replace(/\/+$/, ''),
       groupId: groupId.trim() || 'default-family',
       isConfigured: apiKey.trim().length > 0 && projectId.trim().length > 0,
       mode: mode,
@@ -399,6 +404,33 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 onChange={(e) => setStorageBucket(e.target.value)}
                 className="w-full px-3 py-1.5 rounded-lg bg-neutral-50 border border-neutral-200 text-xs focus:outline-none focus:border-neutral-400 focus:bg-white"
               />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-neutral-600 mb-1">
+                {t.messagingSenderIdLabel}
+              </label>
+              <input
+                type="text"
+                placeholder="123456789012"
+                value={messagingSenderId}
+                onChange={(e) => setMessagingSenderId(e.target.value)}
+                className="w-full px-3 py-1.5 rounded-lg bg-neutral-50 border border-neutral-200 text-xs focus:outline-none focus:border-neutral-400 focus:bg-white"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-neutral-600 mb-1">
+                {t.pushWorkerUrlLabel}
+              </label>
+              <input
+                type="url"
+                placeholder="https://familycart-push-worker.yourname.workers.dev"
+                value={pushWorkerUrl}
+                onChange={(e) => setPushWorkerUrl(e.target.value)}
+                className="w-full px-3 py-1.5 rounded-lg bg-neutral-50 border border-neutral-200 text-xs focus:outline-none focus:border-neutral-400 focus:bg-white"
+              />
+              <p className="text-[10px] text-neutral-400 mt-1 leading-snug">{t.pushWorkerUrlHint}</p>
             </div>
           </div>
 

@@ -533,4 +533,34 @@ object AppStrings {
         "en" -> "Fill in API Key, Project ID, and App ID, or clear them for local mode"
         else -> "Заповніть API Key, Project ID та App ID або очистіть їх для локального режиму"
     }
+
+    fun notificationsSectionTitle(lang: String): String = when (lang) {
+        "ru" -> "Уведомления"
+        "en" -> "Notifications"
+        else -> "Сповіщення"
+    }
+
+    fun notificationsEnabledLabel(lang: String): String = when (lang) {
+        "ru" -> "Получать уведомления"
+        "en" -> "Enable notifications"
+        else -> "Отримувати сповіщення"
+    }
+
+    fun notificationsEnabledDesc(lang: String): String = when (lang) {
+        "ru" -> "Мгновенные push-уведомления о новых товарах и напоминания по расписанию"
+        "en" -> "Instant push alerts for new items and scheduled reminders"
+        else -> "Миттєві push-сповіщення про нові товари та нагадування за розкладом"
+    }
+
+    fun pushWorkerUrlLabel(lang: String): String = when (lang) {
+        "ru" -> "URL Push-воркера (необязательно)"
+        "en" -> "Push Worker URL (Optional)"
+        else -> "URL Push-воркера (необов'язково)"
+    }
+
+    fun senderIdLabel(lang: String): String = when (lang) {
+        "ru" -> "Messaging Sender ID (необязательно)"
+        "en" -> "Messaging Sender ID (Optional)"
+        else -> "Messaging Sender ID (необов'язково)"
+    }
 }

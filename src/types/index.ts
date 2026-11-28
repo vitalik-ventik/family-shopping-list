@@ -6,6 +6,7 @@ export interface FirebaseConfig {
   messagingSenderId?: string;
   appId: string;
   databaseURL?: string;
+  pushWorkerUrl?: string;
   groupId: string; // Group / Family namespace for isolation
   isConfigured: boolean;
   mode: 'firebase' | 'demo';
