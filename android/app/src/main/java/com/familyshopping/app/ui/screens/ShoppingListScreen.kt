@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StickyNote2
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -1039,15 +1040,51 @@ fun ShoppingItemRow(
 
             val noteText = item.note?.trim().orEmpty()
             if (noteText.isNotEmpty()) {
-                Text(
-                    text = noteText,
-                    fontStyle = FontStyle.Italic,
-                    fontSize = 12.sp,
-                    color = extended.mutedText,
+                val noteBadgeBg = when {
+                    isMuted -> if (extended.isDark) Color(0xFF2B261B) else Color(0xFFF5EFE0)
+                    extended.isDark -> Color(0xFF3B2E13)
+                    else -> Color(0xFFFEF3C7)
+                }
+                val noteBadgeBorder = when {
+                    isMuted -> if (extended.isDark) Color(0xFF786333) else Color(0xFFD6BE8A)
+                    extended.isDark -> Color(0xFFFBBF24).copy(alpha = 0.75f)
+                    else -> Color(0xFFD97706).copy(alpha = 0.75f)
+                }
+                val noteIconTint = when {
+                    isMuted -> if (extended.isDark) Color(0xFFC4A259) else Color(0xFFB78A3E)
+                    extended.isDark -> Color(0xFFFBBF24)
+                    else -> Color(0xFFD97706)
+                }
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 8.dp)
-                )
+                        .padding(top = 8.dp),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Surface(
+                        color = noteBadgeBg,
+                        border = BorderStroke(1.dp, noteBadgeBorder),
+                        shape = RoundedCornerShape(5.dp),
+                        modifier = Modifier.padding(top = 1.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.StickyNote2,
+                            contentDescription = AppStrings.noteLabel(lang),
+                            tint = noteIconTint,
+                            modifier = Modifier
+                                .padding(3.dp)
+                                .size(12.dp)
+                        )
+                    }
+                    Text(
+                        text = noteText,
+                        fontStyle = FontStyle.Italic,
+                        fontSize = 12.sp,
+                        color = if (isMuted) extended.subtleText else extended.mutedText,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
         }
     }

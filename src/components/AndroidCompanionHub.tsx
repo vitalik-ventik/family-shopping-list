@@ -30,6 +30,7 @@ import {
   ChevronDown,
   RefreshCw,
   Flame,
+  StickyNote,
 } from 'lucide-react';
 
 interface AndroidCompanionHubProps {
@@ -957,11 +958,24 @@ export const AndroidCompanionHub: React.FC<AndroidCompanionHubProps> = ({
                               {/* Bottom full-width Note row (only if non-empty) */}
                               {trimmedNote && (
                                 <div
-                                  className={`mt-2 text-[11px] italic leading-snug break-words ${
+                                  className={`mt-2 flex items-start gap-1.5 text-[11px] italic leading-snug break-words ${
                                     simDark ? 'text-zinc-300' : 'text-neutral-600'
                                   }`}
                                 >
-                                  {trimmedNote}
+                                  <span
+                                    className={`shrink-0 inline-flex items-center justify-center p-0.5 rounded border mt-0.5 ${
+                                      isMuted
+                                        ? simDark
+                                          ? 'bg-[#2B261B] border-[#786333] text-[#C4A259]'
+                                          : 'bg-[#F5EFE0] border-[#D6BE8A] text-[#B78A3E]'
+                                        : simDark
+                                          ? 'bg-[#3B2E13] border-amber-400/75 text-amber-400'
+                                          : 'bg-amber-100 border-amber-600/75 text-amber-600'
+                                    }`}
+                                  >
+                                    <StickyNote className="w-2.5 h-2.5 fill-current/20" />
+                                  </span>
+                                  <span className="min-w-0 flex-1">{trimmedNote}</span>
                                 </div>
                               )}
                             </div>
