@@ -35,6 +35,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -57,6 +58,8 @@ fun NotificationScheduleScreen(
     schedules: List<NotificationSchedule>,
     categories: List<Category>,
     lang: String,
+    notificationsEnabled: Boolean,
+    onChangeNotificationsEnabled: (Boolean) -> Unit,
     onToggleSchedule: (NotificationSchedule) -> Unit,
     onSaveSchedule: (NotificationSchedule) -> Unit,
     onTestScheduleNow: (NotificationSchedule) -> Unit,
@@ -73,7 +76,14 @@ fun NotificationScheduleScreen(
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
-                }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    scrolledContainerColor = MaterialTheme.colorScheme.background,
+                    titleContentColor = MaterialTheme.colorScheme.onBackground,
+                    navigationIconContentColor = MaterialTheme.colorScheme.onBackground,
+                    actionIconContentColor = MaterialTheme.colorScheme.onBackground
+                )
             )
         },
         floatingActionButton = {
@@ -93,6 +103,47 @@ fun NotificationScheduleScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(containerColor = extended.cardSurface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = if (extended.isDark) 0.dp else 1.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 10.dp)
+                        ) {
+                            Text(
+                                text = AppStrings.notificationsEnabledLabel(lang),
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 14.sp,
+                                color = extended.titleText
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = AppStrings.notificationsEnabledDesc(lang),
+                                fontSize = 11.sp,
+                                lineHeight = 14.sp,
+                                color = extended.mutedText
+                            )
+                        }
+                        Switch(
+                            checked = notificationsEnabled,
+                            onCheckedChange = onChangeNotificationsEnabled
+                        )
+                    }
+                }
+            }
+
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),

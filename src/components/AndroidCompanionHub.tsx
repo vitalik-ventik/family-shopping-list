@@ -558,9 +558,11 @@ export const AndroidCompanionHub: React.FC<AndroidCompanionHubProps> = ({
               >
                 <div
                   className={`px-4 py-3 border-b flex items-center justify-between transition-colors ${
-                    simDark ? 'border-zinc-800' : 'bg-white border-neutral-200'
+                    simDark ? 'border-zinc-800' : 'border-neutral-200'
                   }`}
-                  style={simDark ? { backgroundColor: simScheme.darkHeader } : undefined}
+                  style={{
+                    backgroundColor: simDark ? simScheme.darkBg : simScheme.lightBg,
+                  }}
                 >
                   <div>
                     <h4
@@ -963,7 +965,7 @@ export const AndroidCompanionHub: React.FC<AndroidCompanionHubProps> = ({
                                   }`}
                                 >
                                   <span
-                                    className={`shrink-0 inline-flex items-center justify-center p-0.5 rounded border mt-0.5 ${
+                                    className={`shrink-0 inline-flex items-center justify-center w-[14px] h-[14px] rounded-[3px] border mt-[0.5px] ${
                                       isMuted
                                         ? simDark
                                           ? 'bg-[#2B261B] border-[#786333] text-[#C4A259]'

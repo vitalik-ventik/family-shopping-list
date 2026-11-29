@@ -45,7 +45,9 @@ class ShoppingRepository(private val context: Context) {
     private val _items = MutableStateFlow<List<ShoppingItem>>(emptyList())
     val items: StateFlow<List<ShoppingItem>> = _items.asStateFlow()
 
-    private val _categories = MutableStateFlow<List<Category>>(defaultCategories())
+    private val _categories = MutableStateFlow<List<Category>>(
+        prefs.getCachedCategories().ifEmpty { defaultCategories() }
+    )
     val categories: StateFlow<List<Category>> = _categories.asStateFlow()
 
     private val _templates = MutableStateFlow<List<ShoppingTemplate>>(defaultTemplates())
@@ -68,6 +70,9 @@ class ShoppingRepository(private val context: Context) {
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     init {
+        if (prefs.getCachedCategories().isEmpty()) {
+            prefs.saveCachedCategories(_categories.value)
+        }
         if (!initializeFirestore()) {
             _items.value = defaultDemoItems()
         }
@@ -303,6 +308,7 @@ class ShoppingRepository(private val context: Context) {
                     ?: emptyList()
                 if (fetched.isNotEmpty()) {
                     _categories.value = fetched
+                    prefs.saveCachedCategories(fetched)
                 }
             }
 
@@ -393,6 +399,7 @@ class ShoppingRepository(private val context: Context) {
                     .sortedBy { it.order }
                 if (fetchedCats.isNotEmpty()) {
                     _categories.value = fetchedCats
+                    prefs.saveCachedCategories(fetchedCats)
                 }
             }
 
@@ -596,6 +603,8 @@ class ShoppingRepository(private val context: Context) {
             put("projectId", config.projectId.trim())
             put("itemId", item.id)
             put("itemTitle", item.title)
+            put("categoryId", item.categoryId)
+            put("note", item.note ?: "")
             put("quantity", item.quantity)
             put("unit", item.unit)
             put("urgent", item.urgent)
@@ -729,6 +738,92 @@ class ShoppingRepository(private val context: Context) {
         batch.commit().await()
     }
 
+    suspend fun addCategory(name: String, icon: String) {
+        val cleanName = name.trim()
+        if (cleanName.isEmpty()) return
+        val cleanIcon = icon.trim().ifBlank { "🛒" }
+        val nextOrder = (_categories.value.maxOfOrNull { it.order } ?: -1) + 1
+        val newCat = Category(
+            id = "cat_${System.currentTimeMillis()}",
+            name = cleanName,
+            icon = cleanIcon,
+            color = "#6366f1",
+            order = nextOrder,
+            customName = true
+        )
+        val updated = _categories.value + newCat
+        _categories.value = updated
+        prefs.saveCachedCategories(updated)
+
+        val firestore = firestoreInstance ?: return
+        val groupId = normalizedGroupId(prefs.getFirebaseConfig())
+        firestore.collection("family_groups")
+            .document(groupId)
+            .collection("categories")
+            .document(newCat.id)
+            .set(
+                mapOf(
+                    "name" to newCat.name,
+                    "icon" to newCat.icon,
+                    "color" to newCat.color,
+                    "order" to newCat.order,
+                    "customName" to true
+                )
+            )
+            .await()
+    }
+
+    suspend fun updateCategory(categoryId: String, name: String, icon: String) {
+        val cleanName = name.trim()
+        if (cleanName.isEmpty()) return
+        val cleanIcon = icon.trim().ifBlank { "🛒" }
+        val existing = _categories.value.find { it.id == categoryId }
+        val updatedCat = Category(
+            id = categoryId,
+            name = cleanName,
+            icon = cleanIcon,
+            color = existing?.color ?: "#6366f1",
+            order = existing?.order ?: 0,
+            customName = true
+        )
+        val updatedList = _categories.value.map { if (it.id == categoryId) updatedCat else it }
+        _categories.value = updatedList
+        prefs.saveCachedCategories(updatedList)
+
+        val firestore = firestoreInstance ?: return
+        val groupId = normalizedGroupId(prefs.getFirebaseConfig())
+        firestore.collection("family_groups")
+            .document(groupId)
+            .collection("categories")
+            .document(categoryId)
+            .set(
+                mapOf(
+                    "name" to updatedCat.name,
+                    "icon" to updatedCat.icon,
+                    "color" to updatedCat.color,
+                    "order" to updatedCat.order,
+                    "customName" to true
+                ),
+                SetOptions.merge()
+            )
+            .await()
+    }
+
+    suspend fun deleteCategory(categoryId: String) {
+        val updatedList = _categories.value.filterNot { it.id == categoryId }
+        _categories.value = updatedList
+        prefs.saveCachedCategories(updatedList)
+
+        val firestore = firestoreInstance ?: return
+        val groupId = normalizedGroupId(prefs.getFirebaseConfig())
+        firestore.collection("family_groups")
+            .document(groupId)
+            .collection("categories")
+            .document(categoryId)
+            .delete()
+            .await()
+    }
+
     suspend fun applyWeekendTemplate(template: ShoppingTemplate, mergeMode: Boolean = true) {
         val now = System.currentTimeMillis()
         val newItems = template.items.mapIndexed { index, tmplItem ->
@@ -832,7 +927,8 @@ class ShoppingRepository(private val context: Context) {
             name = name,
             icon = getString("icon") ?: "🛒",
             color = getString("color") ?: "#10b981",
-            order = (get("order") as? Number)?.toInt() ?: 0
+            order = (get("order") as? Number)?.toInt() ?: 0,
+            customName = getBoolean("customName") ?: false
         )
     }
 

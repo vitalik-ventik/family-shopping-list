@@ -29,6 +29,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StickyNote2
@@ -62,6 +64,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -122,6 +125,8 @@ fun ShoppingListScreen(
     showAddedBy: Boolean,
     showTimestamps: Boolean,
     categoryBackgroundsEnabled: Boolean,
+    sortByCategory: Boolean,
+    onToggleSortByCategory: () -> Unit,
     onRefresh: () -> Unit,
     onChangeLanguage: (String) -> Unit,
     onToggleItem: (ShoppingItem) -> Unit,
@@ -183,17 +188,17 @@ fun ShoppingListScreen(
 
     val itemsInStatus = remember(sectionPool, statusFilter, isDatePaginatedSection, showAllHistory, windowStart) {
         if (!isDatePaginatedSection) {
-            sectionPool
+            sectionPool.sortedByDescending { itemSortTimestamp(it, statusFilter) }
         } else if (showAllHistory) {
-            sectionPool.sortedByDescending { itemActionTimestamp(it) }
+            sectionPool.sortedByDescending { itemSortTimestamp(it, statusFilter) }
         } else if (statusFilter == AndroidStatusFilter.ALL) {
             sectionPool
-                .filter { (!it.completed && !it.cancelled) || itemActionTimestamp(it) >= windowStart }
-                .sortedByDescending { itemActionTimestamp(it) }
+                .filter { (!it.completed && !it.cancelled) || itemSortTimestamp(it, statusFilter) >= windowStart }
+                .sortedByDescending { itemSortTimestamp(it, statusFilter) }
         } else {
             sectionPool
-                .filter { itemActionTimestamp(it) >= windowStart }
-                .sortedByDescending { itemActionTimestamp(it) }
+                .filter { itemSortTimestamp(it, statusFilter) >= windowStart }
+                .sortedByDescending { itemSortTimestamp(it, statusFilter) }
         }
     }
 
@@ -211,10 +216,26 @@ fun ShoppingListScreen(
         }
     }
 
-    val displayedItems = if (selectedCategoryFilter == null) {
-        itemsInStatus
-    } else {
-        itemsInStatus.filter { it.categoryId == selectedCategoryFilter }
+    val categoryMap = remember(categories) { categories.associateBy { it.id } }
+    val categoryOrderMap = remember(categories) {
+        categories.mapIndexed { index, category -> category.id to index }.toMap()
+    }
+
+    val displayedItems = remember(itemsInStatus, selectedCategoryFilter, sortByCategory, categoryOrderMap, statusFilter) {
+        val filtered = if (selectedCategoryFilter == null) {
+            itemsInStatus
+        } else {
+            itemsInStatus.filter { it.categoryId == selectedCategoryFilter }
+        }
+        if (sortByCategory) {
+            filtered.sortedWith(
+                compareBy<ShoppingItem> { categoryOrderMap[it.categoryId] ?: Int.MAX_VALUE }
+                    .thenBy { it.categoryId }
+                    .thenByDescending { itemSortTimestamp(it, statusFilter) }
+            )
+        } else {
+            filtered.sortedByDescending { itemSortTimestamp(it, statusFilter) }
+        }
     }
 
     val olderHiddenCount = remember(sectionPool, selectedCategoryFilter, isDatePaginatedSection, showAllHistory, statusFilter, windowStart) {
@@ -232,30 +253,52 @@ fun ShoppingListScreen(
                 } else {
                     true
                 }
-                isHistoricalStatus && itemActionTimestamp(item) < windowStart
+                isHistoricalStatus && itemSortTimestamp(item, statusFilter) < windowStart
             }
         }
     }
 
-    val groupedByDay = remember(displayedItems, isDatePaginatedSection, todayStart) {
-        if (!isDatePaginatedSection) {
+    val groupedByDay = remember(displayedItems, isDatePaginatedSection, sortByCategory, todayStart, statusFilter) {
+        if (!isDatePaginatedSection || sortByCategory) {
             emptyList()
         } else {
             displayedItems
                 .groupBy { item ->
-                    val ts = itemActionTimestamp(item)
+                    val ts = itemSortTimestamp(item, statusFilter)
                     if (ts > 0L) startOfDayMillis(ts) else todayStart
                 }
                 .entries
                 .sortedByDescending { it.key }
-                .map { it.key to it.value }
+                .map { it.key to it.value.sortedByDescending { item -> itemSortTimestamp(item, statusFilter) } }
         }
     }
-    val categoryMap = remember(categories) { categories.associateBy { it.id } }
+
+    val groupedByCategory = remember(displayedItems, sortByCategory, categoryOrderMap, statusFilter) {
+        if (!sortByCategory) {
+            emptyList()
+        } else {
+            displayedItems
+                .groupBy { it.categoryId }
+                .entries
+                .sortedWith(
+                    compareBy<Map.Entry<String, List<ShoppingItem>>> {
+                        categoryOrderMap[it.key] ?: Int.MAX_VALUE
+                    }.thenBy { it.key }
+                )
+                .map { it.key to it.value.sortedByDescending { item -> itemSortTimestamp(item, statusFilter) } }
+        }
+    }
 
     Scaffold(
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    scrolledContainerColor = MaterialTheme.colorScheme.background,
+                    titleContentColor = MaterialTheme.colorScheme.onBackground,
+                    navigationIconContentColor = MaterialTheme.colorScheme.onBackground,
+                    actionIconContentColor = MaterialTheme.colorScheme.onBackground
+                ),
                 title = {
                     Column {
                         Text(
@@ -271,6 +314,17 @@ fun ShoppingListScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = onToggleSortByCategory) {
+                        Icon(
+                            imageVector = if (sortByCategory) Icons.Default.Category else Icons.Default.Schedule,
+                            contentDescription = if (sortByCategory) {
+                                AppStrings.sortByCategoryDateLabel(lang)
+                            } else {
+                                AppStrings.sortByDateLabel(lang)
+                            },
+                            tint = if (sortByCategory) MaterialTheme.colorScheme.primary else extended.mutedText
+                        )
+                    }
                     Box {
                         TextButton(
                             onClick = { showLangMenu = true },
@@ -556,6 +610,50 @@ fun ShoppingListScreen(
                                 }
                             }
                         }
+                    } else if (sortByCategory) {
+                        groupedByCategory.forEach { (catId, catItems) ->
+                            val headerCat = categoryMap[catId]
+                            val headerTitle = headerCat?.let {
+                                "${it.icon} ${AppStrings.categoryName(it, lang)}"
+                            } ?: catId
+                            item(key = "cat_header_$catId") {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 8.dp, bottom = 2.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = headerTitle,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = extended.mutedText
+                                    )
+                                    Text(
+                                        text = "${catItems.size}",
+                                        fontSize = 11.sp,
+                                        color = extended.subtleText
+                                    )
+                                }
+                            }
+                            items(catItems, key = { it.id }) { item ->
+                                val cat = categoryMap[item.categoryId]
+                                ShoppingItemRow(
+                                    item = item,
+                                    lang = lang,
+                                    categoryLabel = cat?.let { "${it.icon} ${AppStrings.categoryName(it, lang)}" } ?: "",
+                                    categoryIcon = cat?.icon,
+                                    showAddedBy = showAddedBy,
+                                    showTimestamps = showTimestamps,
+                                    categoryBackgroundsEnabled = categoryBackgroundsEnabled,
+                                    onToggle = { onToggleItem(item) },
+                                    onCancel = { pendingConfirmAction = PendingConfirmAction.CancelItem(item) },
+                                    onRestore = { onRestoreItem(item) },
+                                    onDelete = { pendingConfirmAction = PendingConfirmAction.DeleteItem(item) }
+                                )
+                            }
+                        }
                     } else if (isDatePaginatedSection) {
                         groupedByDay.forEach { (dayStartMillis, dayItems) ->
                             item(key = "day_header_$dayStartMillis") {
@@ -735,10 +833,15 @@ fun ShoppingListScreen(
     }
 }
 
-private fun itemActionTimestamp(item: ShoppingItem): Long = when {
-    item.cancelled -> item.cancelledAt ?: item.createdAt
-    item.completed -> item.completedAt ?: item.createdAt
-    else -> item.createdAt
+private fun itemSortTimestamp(item: ShoppingItem, filter: AndroidStatusFilter): Long = when (filter) {
+    AndroidStatusFilter.PENDING, AndroidStatusFilter.URGENT -> item.createdAt
+    AndroidStatusFilter.COMPLETED -> item.completedAt ?: item.createdAt
+    AndroidStatusFilter.CANCELLED -> item.cancelledAt ?: item.createdAt
+    AndroidStatusFilter.ALL -> maxOf(
+        item.createdAt,
+        item.completedAt ?: 0L,
+        item.cancelledAt ?: 0L
+    )
 }
 
 private fun startOfDayMillis(ts: Long): Long {
@@ -1065,22 +1168,26 @@ fun ShoppingItemRow(
                     Surface(
                         color = noteBadgeBg,
                         border = BorderStroke(1.dp, noteBadgeBorder),
-                        shape = RoundedCornerShape(5.dp),
-                        modifier = Modifier.padding(top = 1.dp)
+                        shape = RoundedCornerShape(4.dp),
+                        modifier = Modifier.size(16.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.StickyNote2,
-                            contentDescription = AppStrings.noteLabel(lang),
-                            tint = noteIconTint,
-                            modifier = Modifier
-                                .padding(3.dp)
-                                .size(12.dp)
-                        )
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.StickyNote2,
+                                contentDescription = AppStrings.noteLabel(lang),
+                                tint = noteIconTint,
+                                modifier = Modifier.size(11.dp)
+                            )
+                        }
                     }
                     Text(
                         text = noteText,
                         fontStyle = FontStyle.Italic,
                         fontSize = 12.sp,
+                        lineHeight = 16.sp,
                         color = if (isMuted) extended.subtleText else extended.mutedText,
                         modifier = Modifier.weight(1f)
                     )

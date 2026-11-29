@@ -13,7 +13,10 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = (project.findProperty("appVersionCode") as? String)?.toIntOrNull() ?: 3
-        versionName = "1.2.0"
+        versionName = (project.findProperty("appVersionName") as? String)?.takeIf { it.isNotBlank() } ?: "1.2.0"
+
+        val githubRepoProp = (project.findProperty("githubRepo") as? String)?.trim().orEmpty()
+        buildConfigField("String", "GITHUB_REPO", "\"$githubRepoProp\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -51,6 +54,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 

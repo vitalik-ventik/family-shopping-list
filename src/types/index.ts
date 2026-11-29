@@ -36,6 +36,7 @@ export interface Category {
   color: string;
   bgLight: string;
   order: number;
+  customName?: boolean;
 }
 
 export interface WeekendTemplateItem {

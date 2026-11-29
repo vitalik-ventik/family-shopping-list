@@ -22,7 +22,8 @@ data class Category(
     val name: String = "",
     val icon: String = "🛒",
     val color: String = "#10b981",
-    val order: Int = 0
+    val order: Int = 0,
+    val customName: Boolean = false
 )
 
 data class TemplateItem(

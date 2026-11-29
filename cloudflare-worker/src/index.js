@@ -278,6 +278,8 @@ export default {
         groupId,
         itemId: String(body.itemId || ''),
         itemTitle,
+        categoryId: String(body.categoryId || ''),
+        note: String(body.note || ''),
         quantity: String(body.quantity ?? 1),
         unit: String(body.unit || 'pcs'),
         urgent: body.urgent ? 'true' : 'false',

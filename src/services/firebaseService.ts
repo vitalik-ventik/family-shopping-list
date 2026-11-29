@@ -684,6 +684,8 @@ class FirebaseSyncManager {
         projectId: this.currentConfig.projectId,
         itemId: item.id,
         itemTitle: item.title,
+        categoryId: item.categoryId || '',
+        note: item.note || '',
         quantity: item.quantity || 1,
         unit: item.unit || 'pcs',
         urgent: Boolean(item.urgent),

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Category } from '../types';
 import { firebaseService } from '../services/firebaseService';
 import { useLanguage } from '../i18n/LanguageContext';
-import { ChevronDown, Trash2, X } from 'lucide-react';
+import { Check, ChevronDown, Pencil, Trash2, X } from 'lucide-react';
 import {
   CATEGORY_ICON_OPTIONS,
   getCategoryDefaultColors,
@@ -25,6 +25,8 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
   const [newCatIcon, setNewCatIcon] = useState('🛒');
   const [showNewIconPicker, setShowNewIconPicker] = useState(false);
   const [editingIconCatId, setEditingIconCatId] = useState<string | null>(null);
+  const [editingNameCatId, setEditingNameCatId] = useState<string | null>(null);
+  const [editingNameValue, setEditingNameValue] = useState('');
 
   if (!isOpen) return null;
 
@@ -39,6 +41,7 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
       color,
       bgLight,
       order: categories.length + 1,
+      customName: true,
     });
 
     setNewCatName('');
@@ -55,6 +58,28 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
     setEditingIconCatId(null);
     const { color, bgLight } = getCategoryDefaultColors(icon, catId);
     await firebaseService.updateCategory(catId, { icon, color, bgLight });
+  };
+
+  const startEditingName = (cat: Category) => {
+    setEditingIconCatId(null);
+    setEditingNameCatId(cat.id);
+    setEditingNameValue(getCategoryName(cat));
+  };
+
+  const cancelEditingName = () => {
+    setEditingNameCatId(null);
+    setEditingNameValue('');
+  };
+
+  const saveCategoryName = async (catId: string) => {
+    const trimmed = editingNameValue.trim();
+    if (!trimmed) return;
+    setEditingNameCatId(null);
+    setEditingNameValue('');
+    await firebaseService.updateCategory(catId, {
+      name: trimmed,
+      customName: true,
+    });
   };
 
   return (
@@ -77,65 +102,138 @@ export const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
         </div>
 
         <div className="divide-y divide-neutral-100 overflow-y-auto border border-neutral-200 rounded-lg flex-1 min-h-0">
-          {categories.map((cat) => (
-            <div key={cat.id} className="px-3 py-2 hover:bg-neutral-50 transition-colors">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setEditingIconCatId(editingIconCatId === cat.id ? null : cat.id)
-                    }
-                    style={getCategoryTelegramStyle(cat.icon, cat.id, false, false, {
-                      showDoodles: false,
-                      subtleWeb: true,
-                    })}
-                    className="w-7 h-7 rounded-md border flex items-center justify-center text-base transition-transform hover:scale-105"
-                    title={
-                      locale === 'ru'
-                        ? 'Сменить иконку'
-                        : locale === 'en'
-                          ? 'Change icon'
-                          : 'Змінити іконку'
-                    }
-                  >
-                    {cat.icon}
-                  </button>
-                  <span className="font-medium text-xs text-neutral-800">
-                    {getCategoryName(cat)}
-                  </span>
+          {categories.map((cat) => {
+            const isEditingName = editingNameCatId === cat.id;
+            const displayName = getCategoryName(cat);
+            return (
+              <div key={cat.id} className="px-3 py-2 hover:bg-neutral-50 transition-colors">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 flex-1 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingNameCatId(null);
+                        setEditingIconCatId(editingIconCatId === cat.id ? null : cat.id);
+                      }}
+                      style={getCategoryTelegramStyle(cat.icon, cat.id, false, false, {
+                        showDoodles: false,
+                        subtleWeb: true,
+                      })}
+                      className="w-7 h-7 rounded-md border flex items-center justify-center text-base shrink-0 transition-transform hover:scale-105"
+                      title={
+                        locale === 'ru'
+                          ? 'Сменить иконку'
+                          : locale === 'en'
+                            ? 'Change icon'
+                            : 'Змінити іконку'
+                      }
+                    >
+                      {cat.icon}
+                    </button>
+
+                    {isEditingName ? (
+                      <div className="flex items-center gap-1 flex-1 min-w-0">
+                        <input
+                          type="text"
+                          value={editingNameValue}
+                          onChange={(e) => setEditingNameValue(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              saveCategoryName(cat.id);
+                            } else if (e.key === 'Escape') {
+                              e.preventDefault();
+                              cancelEditingName();
+                            }
+                          }}
+                          autoFocus
+                          className="flex-1 min-w-0 px-2 py-1 rounded-md border border-neutral-300 bg-white text-xs text-neutral-900 focus:outline-none focus:border-neutral-900"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => saveCategoryName(cat.id)}
+                          disabled={!editingNameValue.trim()}
+                          className="p-1 text-emerald-600 hover:bg-emerald-50 rounded-md disabled:opacity-40"
+                          title={t.saveChangesBtn}
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={cancelEditingName}
+                          className="p-1 text-neutral-400 hover:bg-neutral-100 rounded-md"
+                          title={t.cancelBtn}
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => startEditingName(cat)}
+                        className="font-medium text-xs text-neutral-800 truncate text-left hover:text-neutral-950"
+                        title={
+                          locale === 'ru'
+                            ? 'Переименовать категорию'
+                            : locale === 'en'
+                              ? 'Rename category'
+                              : 'Перейменувати категорію'
+                        }
+                      >
+                        {displayName}
+                      </button>
+                    )}
+                  </div>
+
+                  {!isEditingName && (
+                    <div className="flex items-center gap-0.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => startEditingName(cat)}
+                        className="text-neutral-400 hover:text-neutral-700 p-1 rounded-md transition-colors"
+                        title={
+                          locale === 'ru'
+                            ? 'Редактировать название'
+                            : locale === 'en'
+                              ? 'Edit name'
+                              : 'Редагувати назву'
+                        }
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      {categories.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(cat.id, displayName)}
+                          className="text-neutral-300 hover:text-rose-600 p-1 rounded-md transition-colors"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
 
-                {categories.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={() => handleDelete(cat.id, getCategoryName(cat))}
-                    className="text-neutral-300 hover:text-rose-600 p-1 rounded-md transition-colors"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                {editingIconCatId === cat.id && (
+                  <div className="mt-2 p-2 rounded-lg bg-neutral-50 border border-neutral-200 grid grid-cols-8 gap-1 max-h-36 overflow-y-auto">
+                    {CATEGORY_ICON_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.emoji}
+                        type="button"
+                        onClick={() => handleUpdateIcon(cat.id, opt.emoji)}
+                        title={opt.labels[locale]}
+                        className={`h-7 rounded flex items-center justify-center text-base hover:bg-white transition-colors ${
+                          cat.icon === opt.emoji ? 'bg-white ring-1 ring-neutral-900' : ''
+                        }`}
+                      >
+                        {opt.emoji}
+                      </button>
+                    ))}
+                  </div>
                 )}
               </div>
-
-              {editingIconCatId === cat.id && (
-                <div className="mt-2 p-2 rounded-lg bg-neutral-50 border border-neutral-200 grid grid-cols-8 gap-1 max-h-36 overflow-y-auto">
-                  {CATEGORY_ICON_OPTIONS.map((opt) => (
-                    <button
-                      key={opt.emoji}
-                      type="button"
-                      onClick={() => handleUpdateIcon(cat.id, opt.emoji)}
-                      title={opt.labels[locale]}
-                      className={`h-7 rounded flex items-center justify-center text-base hover:bg-white transition-colors ${
-                        cat.icon === opt.emoji ? 'bg-white ring-1 ring-neutral-900' : ''
-                      }`}
-                    >
-                      {opt.emoji}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          ))}
+            );
+          })}
         </div>
 
         <form onSubmit={handleAddCategory} className="pt-1 space-y-2.5 shrink-0">

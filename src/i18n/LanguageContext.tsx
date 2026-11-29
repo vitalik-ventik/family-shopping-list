@@ -45,6 +45,19 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const getCategoryName = (category?: Category | null): string => {
     if (!category) return '';
+    if (category.customName) return category.name;
+    const defaultEn = translations.en.categoryNames[category.id];
+    const defaultUk = translations.uk.categoryNames[category.id];
+    const defaultRu = translations.ru.categoryNames[category.id];
+    if (
+      defaultEn &&
+      category.name &&
+      category.name !== defaultEn &&
+      category.name !== defaultUk &&
+      category.name !== defaultRu
+    ) {
+      return category.name;
+    }
     return t.categoryNames[category.id] || category.name;
   };
 

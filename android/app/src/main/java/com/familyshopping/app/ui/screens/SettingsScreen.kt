@@ -7,7 +7,9 @@ import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,17 +20,26 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -39,13 +50,17 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,18 +74,24 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.familyshopping.app.R
+import com.familyshopping.app.data.model.Category
 import com.familyshopping.app.data.model.FirebaseConfig
 import com.familyshopping.app.ui.AppStrings
 import com.familyshopping.app.ui.theme.AppColorSchemeId
 import com.familyshopping.app.ui.theme.LocalAppExtendedColors
 import com.familyshopping.app.ui.theme.ThemeMode
+import com.familyshopping.app.update.AppUpdateInfo
+import com.familyshopping.app.update.AppUpdater
+import com.familyshopping.app.update.UpdateCheckResult
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -84,6 +105,8 @@ fun SettingsScreen(
     categoryBackgroundsEnabled: Boolean,
     notificationsEnabled: Boolean,
     currentUserName: String,
+    categories: List<Category>,
+    githubRepo: String,
     onChangeLanguage: (String) -> Unit,
     onChangeThemeMode: (String) -> Unit,
     onChangeColorScheme: (String) -> Unit,
@@ -92,19 +115,18 @@ fun SettingsScreen(
     onChangeCategoryBackgrounds: (Boolean) -> Unit,
     onChangeNotificationsEnabled: (Boolean) -> Unit,
     onChangeUserName: (String) -> Unit,
+    onChangeGithubRepo: (String) -> Unit,
+    onAddCategory: (String, String) -> Unit,
+    onUpdateCategory: (String, String, String) -> Unit,
+    onDeleteCategory: (String) -> Unit,
     onTestConfig: suspend (FirebaseConfig) -> Result<String>,
     onSaveConfig: (FirebaseConfig) -> Unit,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
     val extended = LocalAppExtendedColors.current
-    val appVersion = remember(context) {
-        try {
-            @Suppress("DEPRECATION")
-            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.1.0"
-        } catch (_: Exception) {
-            "1.1.0"
-        }
+    val (appVersion, appVersionCode) = remember(context) {
+        AppUpdater.getCurrentVersion(context)
     }
     var apiKey by remember { mutableStateOf(currentConfig.apiKey) }
     var projectId by remember { mutableStateOf(currentConfig.projectId) }
@@ -114,9 +136,19 @@ fun SettingsScreen(
     var pushWorkerUrl by remember { mutableStateOf(currentConfig.pushWorkerUrl) }
     var groupId by remember { mutableStateOf(currentConfig.groupId) }
     var userNameInput by remember { mutableStateOf(currentUserName) }
+    var githubRepoInput by remember { mutableStateOf(githubRepo) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var isError by remember { mutableStateOf(false) }
     var isSaving by remember { mutableStateOf(false) }
+    var showCategoryDialog by remember { mutableStateOf(false) }
+
+    var isCheckingUpdate by remember { mutableStateOf(false) }
+    var isDownloadingUpdate by remember { mutableStateOf(false) }
+    var downloadProgress by remember { mutableStateOf<Float?>(null) }
+    var updateStatusMessage by remember { mutableStateOf<String?>(null) }
+    var updateStatusError by remember { mutableStateOf(false) }
+    var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
+    var downloadedApkFile by remember { mutableStateOf<File?>(null) }
     val scope = rememberCoroutineScope()
 
     fun buildConfig(): FirebaseConfig = FirebaseConfig(
@@ -288,11 +320,19 @@ fun SettingsScreen(
                 navigationIcon = {
                     IconButton(onClick = {
                         onChangeUserName(userNameInput)
+                        onChangeGithubRepo(githubRepoInput)
                         onBack()
                     }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
-                }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    scrolledContainerColor = MaterialTheme.colorScheme.background,
+                    titleContentColor = MaterialTheme.colorScheme.onBackground,
+                    navigationIconContentColor = MaterialTheme.colorScheme.onBackground,
+                    actionIconContentColor = MaterialTheme.colorScheme.onBackground
+                )
             )
         }
     ) { padding ->
@@ -498,6 +538,17 @@ fun SettingsScreen(
                 }
             }
 
+            // Category Management Button
+            OutlinedButton(
+                onClick = { showCategoryDialog = true },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(AppStrings.manageCategoriesBtn(currentLanguage))
+            }
+
             // Notifications Toggle Card
             Card(
                 colors = CardDefaults.cardColors(containerColor = extended.infoCardSurface),
@@ -696,6 +747,168 @@ fun SettingsScreen(
                 )
             }
 
+            // GitHub App Self-Update Card
+            Card(
+                colors = CardDefaults.cardColors(containerColor = extended.infoCardSurface),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = AppStrings.appUpdateSectionTitle(currentLanguage),
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp,
+                        color = extended.titleText
+                    )
+                    Text(
+                        text = AppStrings.currentVersionLabel(currentLanguage, appVersion, appVersionCode),
+                        fontSize = 12.sp,
+                        color = extended.mutedText
+                    )
+                    OutlinedTextField(
+                        value = githubRepoInput,
+                        onValueChange = {
+                            githubRepoInput = it
+                            onChangeGithubRepo(it)
+                        },
+                        label = { Text(AppStrings.githubRepoLabel(currentLanguage)) },
+                        placeholder = { Text("username/familycart") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    OutlinedButton(
+                        onClick = {
+                            onChangeGithubRepo(githubRepoInput)
+                            isCheckingUpdate = true
+                            updateStatusError = false
+                            updateStatusMessage = AppStrings.checkingUpdatesStatus(currentLanguage)
+                            availableUpdate = null
+                            downloadedApkFile = null
+                            scope.launch {
+                                when (val res = AppUpdater.checkForUpdate(context, githubRepoInput)) {
+                                    is UpdateCheckResult.UpToDate -> {
+                                        isCheckingUpdate = false
+                                        updateStatusError = false
+                                        updateStatusMessage = AppStrings.upToDateStatus(currentLanguage, res.currentVersionName)
+                                    }
+                                    is UpdateCheckResult.Available -> {
+                                        isCheckingUpdate = false
+                                        updateStatusError = false
+                                        availableUpdate = res.info
+                                        updateStatusMessage = AppStrings.updateAvailableTitle(currentLanguage, res.info.versionName)
+                                    }
+                                    is UpdateCheckResult.Error -> {
+                                        isCheckingUpdate = false
+                                        updateStatusError = true
+                                        updateStatusMessage = res.message
+                                    }
+                                }
+                            }
+                        },
+                        enabled = !isCheckingUpdate && !isDownloadingUpdate,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (isCheckingUpdate) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Spacer(modifier = Modifier.width(8.dp))
+                        }
+                        Text(AppStrings.checkUpdatesBtn(currentLanguage))
+                    }
+
+                    if (isDownloadingUpdate) {
+                        val pct = downloadProgress?.let { (it * 100).toInt() }
+                        Text(
+                            text = AppStrings.downloadingUpdateStatus(currentLanguage, pct),
+                            fontSize = 12.sp,
+                            color = extended.mutedText
+                        )
+                        if (downloadProgress != null) {
+                            LinearProgressIndicator(
+                                progress = { downloadProgress ?: 0f },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        } else {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+
+                    availableUpdate?.let { info ->
+                        if (!isDownloadingUpdate) {
+                            Button(
+                                onClick = {
+                                    val cachedApk = downloadedApkFile
+                                    if (cachedApk != null && cachedApk.exists()) {
+                                        if (AppUpdater.canInstallPackages(context)) {
+                                            AppUpdater.installApk(context, cachedApk)
+                                        } else {
+                                            updateStatusError = false
+                                            updateStatusMessage = AppStrings.installPermissionNeeded(currentLanguage)
+                                            AppUpdater.openInstallPermissionSettings(context)
+                                        }
+                                        return@Button
+                                    }
+
+                                    isDownloadingUpdate = true
+                                    downloadProgress = 0f
+                                    updateStatusError = false
+                                    scope.launch {
+                                        AppUpdater.downloadUpdateApk(context, info.apkUrl) { p ->
+                                            downloadProgress = p
+                                        }.onSuccess { apkFile ->
+                                            isDownloadingUpdate = false
+                                            downloadedApkFile = apkFile
+                                            if (AppUpdater.canInstallPackages(context)) {
+                                                AppUpdater.installApk(context, apkFile)
+                                                    .onFailure { err ->
+                                                        updateStatusError = true
+                                                        updateStatusMessage = err.localizedMessage ?: "Install failed"
+                                                    }
+                                            } else {
+                                                updateStatusError = false
+                                                updateStatusMessage = AppStrings.installPermissionNeeded(currentLanguage)
+                                                AppUpdater.openInstallPermissionSettings(context)
+                                            }
+                                        }.onFailure { err ->
+                                            isDownloadingUpdate = false
+                                            updateStatusError = true
+                                            updateStatusMessage = err.localizedMessage ?: "Download failed"
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = extended.accentSuccess,
+                                    contentColor = Color.White
+                                )
+                            ) {
+                                Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    if (downloadedApkFile != null) {
+                                        AppStrings.installNowBtn(currentLanguage)
+                                    } else {
+                                        AppStrings.downloadInstallBtn(currentLanguage)
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    updateStatusMessage?.let { msg ->
+                        Text(
+                            text = msg,
+                            fontSize = 12.sp,
+                            color = if (updateStatusError) extended.accentError else extended.accentSuccess,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            }
+
             Spacer(modifier = Modifier.height(12.dp))
             Text(
                 text = "${stringResource(R.string.app_name)} · v$appVersion",
@@ -704,4 +917,274 @@ fun SettingsScreen(
             )
         }
     }
+
+    if (showCategoryDialog) {
+        CategoryManagerDialog(
+            categories = categories,
+            lang = currentLanguage,
+            onAddCategory = onAddCategory,
+            onUpdateCategory = onUpdateCategory,
+            onDeleteCategory = onDeleteCategory,
+            onDismiss = { showCategoryDialog = false }
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CategoryManagerDialog(
+    categories: List<Category>,
+    lang: String,
+    onAddCategory: (String, String) -> Unit,
+    onUpdateCategory: (String, String, String) -> Unit,
+    onDeleteCategory: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val extended = LocalAppExtendedColors.current
+    val emojiOptions = remember {
+        listOf("🛒", "🥬", "🥛", "🥖", "🥩", "🍝", "❄️", "🍿", "🥤", "🧴", "🧼", "🐾", "👶", "💊", "👟", "🎁", "📦")
+    }
+    var newName by remember { mutableStateOf("") }
+    var newIcon by remember { mutableStateOf("🛒") }
+    var editingId by remember { mutableStateOf<String?>(null) }
+    var editingName by remember { mutableStateOf("") }
+    var editingIcon by remember { mutableStateOf("🛒") }
+    var activeEmojiTarget by remember { mutableStateOf<String?>(null) } // "__new__" or categoryId
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = AppStrings.manageCategoriesBtn(lang),
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 18.sp
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = extended.infoCardSurface,
+                        border = BorderStroke(1.dp, extended.dividerColor),
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clickable {
+                                activeEmojiTarget = if (activeEmojiTarget == "__new__") null else "__new__"
+                            }
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(newIcon, fontSize = 20.sp)
+                        }
+                    }
+                    OutlinedTextField(
+                        value = newName,
+                        onValueChange = { newName = it },
+                        placeholder = { Text(AppStrings.addCategoryPlaceholder(lang), fontSize = 13.sp) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = {
+                            val clean = newName.trim()
+                            if (clean.isNotEmpty()) {
+                                onAddCategory(clean, newIcon)
+                                newName = ""
+                                newIcon = "🛒"
+                                activeEmojiTarget = null
+                            }
+                        }
+                    ) {
+                        Icon(
+                            Icons.Default.Add,
+                            contentDescription = "Add",
+                            tint = extended.accentSuccess
+                        )
+                    }
+                }
+
+                if (activeEmojiTarget != null) {
+                    FlowRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(extended.infoCardSurface, RoundedCornerShape(8.dp))
+                            .padding(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        emojiOptions.forEach { emoji ->
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = if (
+                                    (activeEmojiTarget == "__new__" && newIcon == emoji) ||
+                                    (activeEmojiTarget == editingId && editingIcon == emoji)
+                                ) {
+                                    extended.accentSuccess.copy(alpha = 0.2f)
+                                } else {
+                                    Color.Transparent
+                                },
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clickable {
+                                        if (activeEmojiTarget == "__new__") {
+                                            newIcon = emoji
+                                        } else {
+                                            editingIcon = emoji
+                                        }
+                                        activeEmojiTarget = null
+                                    }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(emoji, fontSize = 18.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = extended.dividerColor)
+
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 280.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(categories, key = { it.id }) { cat ->
+                        val isEditing = editingId == cat.id
+                        val displayName = AppStrings.categoryName(cat, lang)
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = extended.infoCardSurface,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            if (isEditing) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = extended.cardSurface,
+                                        border = BorderStroke(1.dp, extended.dividerColor),
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clickable {
+                                                activeEmojiTarget = if (activeEmojiTarget == cat.id) null else cat.id
+                                            }
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Text(editingIcon, fontSize = 18.sp)
+                                        }
+                                    }
+                                    OutlinedTextField(
+                                        value = editingName,
+                                        onValueChange = { editingName = it },
+                                        label = { Text(AppStrings.categoryNameLabel(lang), fontSize = 11.sp) },
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    IconButton(
+                                        onClick = {
+                                            val clean = editingName.trim()
+                                            if (clean.isNotEmpty()) {
+                                                onUpdateCategory(cat.id, clean, editingIcon)
+                                            }
+                                            editingId = null
+                                            activeEmojiTarget = null
+                                        },
+                                        modifier = Modifier.size(32.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Check,
+                                            contentDescription = "Save",
+                                            tint = extended.accentSuccess,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            editingId = null
+                                            activeEmojiTarget = null
+                                        },
+                                        modifier = Modifier.size(32.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Close,
+                                            contentDescription = "Cancel",
+                                            tint = extended.subtleText,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            } else {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(cat.icon, fontSize = 18.sp)
+                                    Text(
+                                        text = displayName,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = extended.titleText,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    IconButton(
+                                        onClick = {
+                                            editingId = cat.id
+                                            editingName = displayName
+                                            editingIcon = cat.icon
+                                            activeEmojiTarget = null
+                                        },
+                                        modifier = Modifier.size(32.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Edit,
+                                            contentDescription = AppStrings.editCategoryTitle(lang),
+                                            tint = extended.mutedText,
+                                            modifier = Modifier.size(17.dp)
+                                        )
+                                    }
+                                    if (categories.size > 1) {
+                                        IconButton(
+                                            onClick = { onDeleteCategory(cat.id) },
+                                            modifier = Modifier.size(32.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Outlined.Delete,
+                                                contentDescription = "Delete",
+                                                tint = extended.subtleText,
+                                                modifier = Modifier.size(17.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("OK")
+            }
+        }
+    )
 }

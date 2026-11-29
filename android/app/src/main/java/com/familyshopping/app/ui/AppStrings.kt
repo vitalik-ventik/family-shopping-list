@@ -349,11 +349,47 @@ object AppStrings {
             "cat_personal" to "Personal Care",
             "cat_other" to "Other & Miscellaneous"
         )
+        if (category.customName && category.name.isNotBlank()) {
+            return category.name
+        }
         return when (lang) {
             "ru" -> ruMap[category.id]
             "en" -> enMap[category.id]
             else -> ukMap[category.id]
         } ?: category.name
+    }
+
+    fun unitLabel(unit: String, lang: String): String {
+        val clean = unit.trim()
+        if (clean.isEmpty()) return ""
+        val key = clean.lowercase()
+        return when (lang) {
+            "ru" -> when (key) {
+                "pcs" -> "шт"
+                "lbs" -> "фунт"
+                "kg" -> "кг"
+                "gal" -> "гал"
+                "loaf" -> "бух"
+                "bottle" -> "бут"
+                "pack" -> "уп"
+                "box" -> "кор"
+                "bunch" -> "пучок"
+                else -> clean
+            }
+            "en" -> clean
+            else -> when (key) {
+                "pcs" -> "шт"
+                "lbs" -> "фунт"
+                "kg" -> "кг"
+                "gal" -> "гал"
+                "loaf" -> "бух"
+                "bottle" -> "пляш"
+                "pack" -> "уп"
+                "box" -> "кор"
+                "bunch" -> "пучок"
+                else -> clean
+            }
+        }
     }
 
     fun refreshTooltip(lang: String): String = when (lang) {
@@ -562,5 +598,119 @@ object AppStrings {
         "ru" -> "Messaging Sender ID (необязательно)"
         "en" -> "Messaging Sender ID (Optional)"
         else -> "Messaging Sender ID (необов'язково)"
+    }
+
+    fun manageCategoriesBtn(lang: String): String = when (lang) {
+        "ru" -> "Категории и названия"
+        "en" -> "Manage Categories"
+        else -> "Категорії та назви"
+    }
+
+    fun editCategoryTitle(lang: String): String = when (lang) {
+        "ru" -> "Редактировать категорию"
+        "en" -> "Edit Category"
+        else -> "Редагувати категорію"
+    }
+
+    fun categoryNameLabel(lang: String): String = when (lang) {
+        "ru" -> "Название категории"
+        "en" -> "Category name"
+        else -> "Назва категорії"
+    }
+
+    fun addCategoryPlaceholder(lang: String): String = when (lang) {
+        "ru" -> "Новая категория..."
+        "en" -> "New category..."
+        else -> "Нова категорія..."
+    }
+
+    fun sortByDateLabel(lang: String): String = when (lang) {
+        "ru" -> "Сортировка: по дате"
+        "en" -> "Sort: by date"
+        else -> "Сортування: за датою"
+    }
+
+    fun sortByCategoryDateLabel(lang: String): String = when (lang) {
+        "ru" -> "Сортировка: по категории и дате"
+        "en" -> "Sort: by category & date"
+        else -> "Сортування: за категорією та датою"
+    }
+
+    fun appUpdateSectionTitle(lang: String): String = when (lang) {
+        "ru" -> "Обновление из GitHub"
+        "en" -> "App Updates (GitHub)"
+        else -> "Оновлення з GitHub"
+    }
+
+    fun currentVersionLabel(lang: String, versionName: String, versionCode: Int): String = when (lang) {
+        "ru" -> "Текущая версия: v$versionName (сборка $versionCode)"
+        "en" -> "Current version: v$versionName (build $versionCode)"
+        else -> "Поточна версія: v$versionName (збірка $versionCode)"
+    }
+
+    fun githubRepoLabel(lang: String): String = when (lang) {
+        "ru" -> "Репозиторий GitHub (owner/repo)"
+        "en" -> "GitHub Repository (owner/repo)"
+        else -> "Репозиторій GitHub (owner/repo)"
+    }
+
+    fun checkUpdatesBtn(lang: String): String = when (lang) {
+        "ru" -> "Проверить обновления"
+        "en" -> "Check for Updates"
+        else -> "Перевірити оновлення"
+    }
+
+    fun checkingUpdatesStatus(lang: String): String = when (lang) {
+        "ru" -> "Проверка релизов на GitHub..."
+        "en" -> "Checking GitHub releases..."
+        else -> "Перевірка релізів на GitHub..."
+    }
+
+    fun upToDateStatus(lang: String, versionName: String): String = when (lang) {
+        "ru" -> "Установлена актуальная версия (v$versionName)"
+        "en" -> "You are up to date (v$versionName)"
+        else -> "Встановлено актуальну версію (v$versionName)"
+    }
+
+    fun updateAvailableTitle(lang: String, versionName: String): String = when (lang) {
+        "ru" -> "Доступно обновление v$versionName"
+        "en" -> "Update Available: v$versionName"
+        else -> "Доступне оновлення v$versionName"
+    }
+
+    fun updateAvailableDesc(lang: String, currentVersion: String, newVersion: String): String = when (lang) {
+        "ru" -> "На GitHub вышла новая версия v$newVersion (сейчас v$currentVersion). Скачать и установить APK?"
+        "en" -> "A new version v$newVersion is available on GitHub (current v$currentVersion). Download and install?"
+        else -> "На GitHub вийшла нова версія v$newVersion (зараз v$currentVersion). Завантажити та встановити APK?"
+    }
+
+    fun downloadInstallBtn(lang: String): String = when (lang) {
+        "ru" -> "Скачать и установить"
+        "en" -> "Download & Install"
+        else -> "Завантажити та встановити"
+    }
+
+    fun downloadingUpdateStatus(lang: String, percent: Int?): String = when (lang) {
+        "ru" -> if (percent != null) "Загрузка APK: $percent%" else "Загрузка APK..."
+        "en" -> if (percent != null) "Downloading APK: $percent%" else "Downloading APK..."
+        else -> if (percent != null) "Завантаження APK: $percent%" else "Завантаження APK..."
+    }
+
+    fun installPermissionNeeded(lang: String): String = when (lang) {
+        "ru" -> "Разрешите установку из этого источника в настройках Android, затем вернитесь и нажмите «Установить»"
+        "en" -> "Allow installing unknown apps for FamilyCart in Android settings, then return to install"
+        else -> "Дозвольте встановлення з цього джерела в налаштуваннях Android, потім поверніться"
+    }
+
+    fun installNowBtn(lang: String): String = when (lang) {
+        "ru" -> "Установить APK"
+        "en" -> "Install APK"
+        else -> "Встановити APK"
+    }
+
+    fun laterBtn(lang: String): String = when (lang) {
+        "ru" -> "Позже"
+        "en" -> "Later"
+        else -> "Пізніше"
     }
 }

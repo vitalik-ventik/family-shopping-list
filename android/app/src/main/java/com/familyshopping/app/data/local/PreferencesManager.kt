@@ -2,6 +2,7 @@ package com.familyshopping.app.data.local
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.familyshopping.app.data.model.Category
 import com.familyshopping.app.data.model.FirebaseConfig
 import com.familyshopping.app.data.model.NotificationSchedule
 import com.familyshopping.app.data.model.RecentItem
@@ -41,6 +42,9 @@ class PreferencesManager(context: Context) {
         private const val KEY_NOTIFICATIONS_ENABLED = "pref_notifications_enabled"
         private const val KEY_DEVICE_ID = "pref_device_id"
         private const val KEY_FCM_TOKEN = "pref_fcm_token"
+        private const val KEY_CACHED_CATEGORIES_JSON = "cached_categories_json"
+        private const val KEY_SORT_BY_CATEGORY = "pref_sort_by_category"
+        private const val KEY_GITHUB_REPO = "pref_github_repo"
     }
 
     fun saveFirebaseConfig(config: FirebaseConfig) {
@@ -232,6 +236,57 @@ class PreferencesManager(context: Context) {
 
     fun setFcmToken(token: String) {
         prefs.edit().putString(KEY_FCM_TOKEN, token).apply()
+    }
+
+    fun getSortByCategory(): Boolean = prefs.getBoolean(KEY_SORT_BY_CATEGORY, false)
+
+    fun setSortByCategory(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_SORT_BY_CATEGORY, enabled).apply()
+    }
+
+    fun getGithubRepo(): String = prefs.getString(KEY_GITHUB_REPO, "") ?: ""
+
+    fun setGithubRepo(repo: String) {
+        prefs.edit().putString(KEY_GITHUB_REPO, repo.trim()).apply()
+    }
+
+    fun saveCachedCategories(categories: List<Category>) {
+        val array = JSONArray()
+        categories.forEach { cat ->
+            val obj = JSONObject().apply {
+                put("id", cat.id)
+                put("name", cat.name)
+                put("icon", cat.icon)
+                put("color", cat.color)
+                put("order", cat.order)
+                put("customName", cat.customName)
+            }
+            array.put(obj)
+        }
+        prefs.edit().putString(KEY_CACHED_CATEGORIES_JSON, array.toString()).apply()
+    }
+
+    fun getCachedCategories(): List<Category> {
+        val raw = prefs.getString(KEY_CACHED_CATEGORIES_JSON, null) ?: return emptyList()
+        return try {
+            val array = JSONArray(raw)
+            (0 until array.length()).mapNotNull { i ->
+                val obj = array.getJSONObject(i)
+                val id = obj.optString("id", "").trim()
+                val name = obj.optString("name", "").trim()
+                if (id.isEmpty() && name.isEmpty()) null
+                else Category(
+                    id = id,
+                    name = name,
+                    icon = obj.optString("icon", "🛒"),
+                    color = obj.optString("color", "#10b981"),
+                    order = obj.optInt("order", i),
+                    customName = obj.optBoolean("customName", false)
+                )
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
     }
 
     fun getKnownItemIds(groupKey: String): Set<String> {

@@ -104,10 +104,12 @@ class ShoppingFcmService : FirebaseMessagingService() {
         val item = ShoppingItem(
             id = itemId.ifEmpty { "fcm_${System.currentTimeMillis()}" },
             title = itemTitle,
+            categoryId = data["categoryId"]?.trim().orEmpty(),
             quantity = data["quantity"]?.toIntOrNull()?.coerceAtLeast(1) ?: 1,
             unit = data["unit"]?.takeIf { it.isNotBlank() } ?: "pcs",
+            note = data["note"]?.trim()?.takeIf { it.isNotEmpty() },
             urgent = data["urgent"] == "true",
-            addedBy = data["addedBy"]?.takeIf { it.isNotBlank() }
+            addedBy = null
         )
 
         ShoppingNotifier.showNewItemsNotification(applicationContext, listOf(item))
