@@ -55,6 +55,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -66,6 +67,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,6 +80,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.familyshopping.app.R
+import com.familyshopping.app.audio.SoundEffectPlayer
 import com.familyshopping.app.data.model.Category
 import com.familyshopping.app.data.model.FirebaseConfig
 import com.familyshopping.app.ui.AppStrings
@@ -92,6 +95,7 @@ import com.journeyapps.barcodescanner.ScanOptions
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.io.File
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -104,6 +108,7 @@ fun SettingsScreen(
     showTimestamps: Boolean,
     categoryBackgroundsEnabled: Boolean,
     notificationsEnabled: Boolean,
+    toggleSoundVolume: Float,
     currentUserName: String,
     categories: List<Category>,
     githubRepo: String,
@@ -114,6 +119,7 @@ fun SettingsScreen(
     onChangeShowTimestamps: (Boolean) -> Unit,
     onChangeCategoryBackgrounds: (Boolean) -> Unit,
     onChangeNotificationsEnabled: (Boolean) -> Unit,
+    onChangeToggleSoundVolume: (Float) -> Unit,
     onChangeUserName: (String) -> Unit,
     onChangeGithubRepo: (String) -> Unit,
     onAddCategory: (String, String) -> Unit,
@@ -592,6 +598,49 @@ fun SettingsScreen(
                             onCheckedChange = onChangeNotificationsEnabled
                         )
                     }
+                }
+            }
+
+            // Toggle Sound Volume Card
+            Card(
+                colors = CardDefaults.cardColors(containerColor = extended.infoCardSurface),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                val safeVolume = toggleSoundVolume.coerceIn(0f, 1f)
+                val latestVolume by rememberUpdatedState(safeVolume)
+                val volumePercent = (safeVolume * 100f).roundToInt()
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = AppStrings.soundSectionTitle(currentLanguage),
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                        color = extended.titleText
+                    )
+                    Text(
+                        text = AppStrings.boughtSoundVolumeLabel(currentLanguage, volumePercent),
+                        fontSize = 13.sp,
+                        color = extended.titleText
+                    )
+                    Slider(
+                        value = safeVolume,
+                        onValueChange = onChangeToggleSoundVolume,
+                        valueRange = 0f..1f,
+                        steps = 19,
+                        onValueChangeFinished = {
+                            SoundEffectPlayer.playBoughtSound(context, latestVolume)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        text = AppStrings.boughtSoundVolumeHint(currentLanguage),
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                        color = extended.mutedText
+                    )
                 }
             }
 

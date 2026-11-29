@@ -7,7 +7,7 @@ import android.media.SoundPool
 import com.familyshopping.app.R
 
 object SoundEffectPlayer {
-    private const val BOUGHT_SOUND_VOLUME = 0.5f
+    private const val DEFAULT_VOLUME = 0.5f
 
     @Volatile
     private var soundPool: SoundPool? = null
@@ -16,7 +16,13 @@ object SoundEffectPlayer {
     private var boughtSoundId: Int = 0
 
     @Volatile
+    private var unboughtSoundId: Int = 0
+
+    @Volatile
     private var boughtSoundLoaded: Boolean = false
+
+    @Volatile
+    private var unboughtSoundLoaded: Boolean = false
 
     fun preload(context: Context) {
         if (soundPool != null) return
@@ -27,30 +33,65 @@ object SoundEffectPlayer {
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                 .build()
             val pool = SoundPool.Builder()
-                .setMaxStreams(2)
+                .setMaxStreams(4)
                 .setAudioAttributes(attrs)
                 .build()
             pool.setOnLoadCompleteListener { _, sampleId, status ->
-                if (status == 0 && sampleId == boughtSoundId) {
-                    boughtSoundLoaded = true
+                if (status == 0) {
+                    when (sampleId) {
+                        boughtSoundId -> boughtSoundLoaded = true
+                        unboughtSoundId -> unboughtSoundLoaded = true
+                    }
                 }
             }
             boughtSoundId = pool.load(context.applicationContext, R.raw.pencil_bought, 1)
+            unboughtSoundId = pool.load(context.applicationContext, R.raw.pencil_unbought, 1)
             soundPool = pool
         }
     }
 
-    fun playBoughtSound(context: Context) {
+    fun playBoughtSound(context: Context, volume: Float = DEFAULT_VOLUME) {
         val appContext = context.applicationContext
         preload(appContext)
+        playSound(
+            appContext = appContext,
+            soundId = boughtSoundId,
+            isLoaded = boughtSoundLoaded,
+            rawResId = R.raw.pencil_bought,
+            volume = volume
+        )
+    }
+
+    fun playUnboughtSound(context: Context, volume: Float = DEFAULT_VOLUME) {
+        val appContext = context.applicationContext
+        preload(appContext)
+        playSound(
+            appContext = appContext,
+            soundId = unboughtSoundId,
+            isLoaded = unboughtSoundLoaded,
+            rawResId = R.raw.pencil_unbought,
+            volume = volume
+        )
+    }
+
+    private fun playSound(
+        appContext: Context,
+        soundId: Int,
+        isLoaded: Boolean,
+        rawResId: Int,
+        volume: Float
+    ) {
+        val safeVolume = volume.coerceIn(0f, 1f)
+        if (safeVolume <= 0.005f) return
+
         val pool = soundPool
-        if (pool != null && boughtSoundLoaded && boughtSoundId != 0) {
-            pool.play(boughtSoundId, BOUGHT_SOUND_VOLUME, BOUGHT_SOUND_VOLUME, 1, 0, 1.0f)
+        if (pool != null && isLoaded && soundId != 0) {
+            pool.play(soundId, safeVolume, safeVolume, 1, 0, 1.0f)
             return
         }
         runCatching {
-            MediaPlayer.create(appContext, R.raw.pencil_bought)?.apply {
-                setVolume(BOUGHT_SOUND_VOLUME, BOUGHT_SOUND_VOLUME)
+            MediaPlayer.create(appContext, rawResId)?.apply {
+                setVolume(safeVolume, safeVolume)
                 setOnCompletionListener { mp ->
                     runCatching { mp.release() }
                 }

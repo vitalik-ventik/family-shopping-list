@@ -716,4 +716,22 @@ object AppStrings {
         "en" -> "Later"
         else -> "Пізніше"
     }
+
+    fun soundSectionTitle(lang: String): String = when (lang) {
+        "ru" -> "Звук отметки"
+        "en" -> "Check Sound"
+        else -> "Звук позначки"
+    }
+
+    fun boughtSoundVolumeLabel(lang: String, percent: Int): String = when (lang) {
+        "ru" -> "Громкость при отметке «Куплено»: $percent%"
+        "en" -> "Check / uncheck volume: $percent%"
+        else -> "Гучність при позначці «Куплено»: $percent%"
+    }
+
+    fun boughtSoundVolumeHint(lang: String): String = when (lang) {
+        "ru" -> "При снятии отметки звук играет задом наперёд. 0% — без звука."
+        "en" -> "Plays in reverse when unchecking. Set to 0% to mute."
+        else -> "При знятті позначки звук грає задом наперед. 0% — без звуку."
+    }
 }

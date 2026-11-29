@@ -72,6 +72,7 @@ class MainActivity : ComponentActivity() {
             var showTimestamps by remember { mutableStateOf(prefs.getShowTimestamps()) }
             var categoryBackgroundsEnabled by remember { mutableStateOf(prefs.getCategoryBackgroundsEnabled()) }
             var notificationsEnabled by remember { mutableStateOf(prefs.getNotificationsEnabled()) }
+            var toggleSoundVolume by remember { mutableStateOf(prefs.getToggleSoundVolume()) }
             var sortByCategory by remember { mutableStateOf(prefs.getSortByCategory()) }
             var userName by remember { mutableStateOf(prefs.getUserName()) }
             var githubRepo by remember {
@@ -147,7 +148,11 @@ class MainActivity : ComponentActivity() {
                             },
                             onToggleItem = { item ->
                                 if (!item.cancelled) {
-                                    SoundEffectPlayer.playBoughtSound(this@MainActivity)
+                                    if (item.completed) {
+                                        SoundEffectPlayer.playUnboughtSound(this@MainActivity, toggleSoundVolume)
+                                    } else {
+                                        SoundEffectPlayer.playBoughtSound(this@MainActivity, toggleSoundVolume)
+                                    }
                                 }
                                 scope.launch { repository.toggleItem(item) }
                             },
@@ -227,6 +232,7 @@ class MainActivity : ComponentActivity() {
                             showTimestamps = showTimestamps,
                             categoryBackgroundsEnabled = categoryBackgroundsEnabled,
                             notificationsEnabled = notificationsEnabled,
+                            toggleSoundVolume = toggleSoundVolume,
                             currentUserName = userName,
                             categories = categories,
                             githubRepo = githubRepo,
@@ -260,6 +266,11 @@ class MainActivity : ComponentActivity() {
                                 }
                                 notificationsEnabled = enabled
                                 repository.updateNotificationPreference(enabled)
+                            },
+                            onChangeToggleSoundVolume = { vol ->
+                                val clamped = vol.coerceIn(0f, 1f)
+                                toggleSoundVolume = clamped
+                                prefs.setToggleSoundVolume(clamped)
                             },
                             onChangeUserName = { name ->
                                 val clean = name.trim().ifBlank { "Android" }

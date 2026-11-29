@@ -48,6 +48,7 @@ class PreferencesManager(context: Context) {
         private const val KEY_CACHED_CATEGORIES_JSON = "cached_categories_json"
         private const val KEY_SORT_BY_CATEGORY = "pref_sort_by_category"
         private const val KEY_GITHUB_REPO = "pref_github_repo"
+        private const val KEY_TOGGLE_SOUND_VOLUME = "pref_toggle_sound_volume"
     }
 
     fun saveFirebaseConfig(config: FirebaseConfig) {
@@ -251,6 +252,12 @@ class PreferencesManager(context: Context) {
 
     fun setGithubRepo(repo: String) {
         prefs.edit().putString(KEY_GITHUB_REPO, repo.trim()).apply()
+    }
+
+    fun getToggleSoundVolume(): Float = prefs.getFloat(KEY_TOGGLE_SOUND_VOLUME, 0.5f).coerceIn(0f, 1f)
+
+    fun setToggleSoundVolume(volume: Float) {
+        prefs.edit().putFloat(KEY_TOGGLE_SOUND_VOLUME, volume.coerceIn(0f, 1f)).apply()
     }
 
     fun saveCachedCategories(categories: List<Category>) {
