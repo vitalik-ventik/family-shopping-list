@@ -196,6 +196,7 @@ fun ShoppingListScreen(
 
     val todayStart = remember(items) { startOfTodayMillis() }
     val tomorrowStart = remember(todayStart) { subtractDaysFromStartOfDay(todayStart, -1) }
+    val yesterdayStart = remember(todayStart) { subtractDaysFromStartOfDay(todayStart, 1) }
     val windowStart = remember(todayStart, weeksLoaded) {
         if (weeksLoaded <= 0) todayStart else subtractDaysFromStartOfDay(todayStart, weeksLoaded * 7)
     }
@@ -241,6 +242,9 @@ fun ShoppingListScreen(
     }
 
     val categoryMap = remember(categories) { categories.associateBy { it.id } }
+    val categoryLabelMap = remember(categories, lang) {
+        categories.associate { it.id to "${it.icon} ${AppStrings.categoryName(it, lang)}" }
+    }
     val categoryOrderMap = remember(categories) {
         categories.mapIndexed { index, category -> category.id to index }.toMap()
     }
@@ -258,7 +262,7 @@ fun ShoppingListScreen(
                     .thenByDescending { itemSortTimestamp(it, statusFilter) }
             )
         } else {
-            filtered.sortedByDescending { itemSortTimestamp(it, statusFilter) }
+            filtered
         }
     }
 
@@ -282,34 +286,47 @@ fun ShoppingListScreen(
         }
     }
 
-    val groupedByDay = remember(displayedItems, isDatePaginatedSection, sortByCategory, todayStart, statusFilter) {
+    val groupedByDay = remember(
+        displayedItems,
+        isDatePaginatedSection,
+        sortByCategory,
+        todayStart,
+        tomorrowStart,
+        yesterdayStart,
+        statusFilter,
+        lang
+    ) {
         if (!isDatePaginatedSection || sortByCategory) {
             emptyList()
         } else {
+            val cal = sharedCalendar.get() ?: Calendar.getInstance()
             displayedItems
                 .groupBy { item ->
                     val ts = itemSortTimestamp(item, statusFilter)
-                    if (ts > 0L) startOfDayMillis(ts) else todayStart
+                    when {
+                        ts <= 0L -> todayStart
+                        ts >= todayStart && ts < tomorrowStart -> todayStart
+                        ts >= yesterdayStart && ts < todayStart -> yesterdayStart
+                        else -> startOfDayMillis(ts, cal)
+                    }
                 }
                 .entries
                 .sortedByDescending { it.key }
-                .map { it.key to it.value.sortedByDescending { item -> itemSortTimestamp(item, statusFilter) } }
+                .map { entry ->
+                    Triple(
+                        entry.key,
+                        formatDayHeaderLabel(entry.key, lang, todayStart, yesterdayStart, cal),
+                        entry.value
+                    )
+                }
         }
     }
 
-    val groupedByCategory = remember(displayedItems, sortByCategory, categoryOrderMap, statusFilter) {
+    val groupedByCategory = remember(displayedItems, sortByCategory) {
         if (!sortByCategory) {
             emptyList()
         } else {
-            displayedItems
-                .groupBy { it.categoryId }
-                .entries
-                .sortedWith(
-                    compareBy<Map.Entry<String, List<ShoppingItem>>> {
-                        categoryOrderMap[it.key] ?: Int.MAX_VALUE
-                    }.thenBy { it.key }
-                )
-                .map { it.key to it.value.sortedByDescending { item -> itemSortTimestamp(item, statusFilter) } }
+            displayedItems.groupBy { it.categoryId }.entries.map { it.key to it.value }
         }
     }
 
@@ -662,10 +679,7 @@ fun ShoppingListScreen(
                         }
                     } else if (sortByCategory) {
                         groupedByCategory.forEach { (catId, catItems) ->
-                            val headerCat = categoryMap[catId]
-                            val headerTitle = headerCat?.let {
-                                "${it.icon} ${AppStrings.categoryName(it, lang)}"
-                            } ?: catId
+                            val headerTitle = categoryLabelMap[catId] ?: catId
                             item(key = "cat_header_$catId") {
                                 Row(
                                     modifier = Modifier
@@ -692,7 +706,7 @@ fun ShoppingListScreen(
                                 ShoppingItemRow(
                                     item = item,
                                     lang = lang,
-                                    categoryLabel = cat?.let { "${it.icon} ${AppStrings.categoryName(it, lang)}" } ?: "",
+                                    categoryLabel = categoryLabelMap[item.categoryId] ?: "",
                                     categoryIcon = cat?.icon,
                                     showAddedBy = showAddedBy,
                                     showTimestamps = showTimestamps,
@@ -707,7 +721,7 @@ fun ShoppingListScreen(
                             }
                         }
                     } else if (isDatePaginatedSection) {
-                        groupedByDay.forEach { (dayStartMillis, dayItems) ->
+                        groupedByDay.forEach { (dayStartMillis, dayLabel, dayItems) ->
                             item(key = "day_header_$dayStartMillis") {
                                 Row(
                                     modifier = Modifier
@@ -717,7 +731,7 @@ fun ShoppingListScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = formatDayHeaderLabel(dayStartMillis, lang),
+                                        text = dayLabel,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = extended.mutedText
@@ -734,7 +748,7 @@ fun ShoppingListScreen(
                                 ShoppingItemRow(
                                     item = item,
                                     lang = lang,
-                                    categoryLabel = cat?.let { "${it.icon} ${AppStrings.categoryName(it, lang)}" } ?: "",
+                                    categoryLabel = categoryLabelMap[item.categoryId] ?: "",
                                     categoryIcon = cat?.icon,
                                     showAddedBy = showAddedBy,
                                     showTimestamps = showTimestamps,
@@ -754,7 +768,7 @@ fun ShoppingListScreen(
                             ShoppingItemRow(
                                 item = item,
                                 lang = lang,
-                                categoryLabel = cat?.let { "${it.icon} ${AppStrings.categoryName(it, lang)}" } ?: "",
+                                categoryLabel = categoryLabelMap[item.categoryId] ?: "",
                                 categoryIcon = cat?.icon,
                                 showAddedBy = showAddedBy,
                                 showTimestamps = showTimestamps,
@@ -1001,24 +1015,26 @@ private fun SortModeToggleIcon(
     }
 }
 
-private fun startOfDayMillis(ts: Long): Long {
-    val cal = Calendar.getInstance().apply {
-        timeInMillis = ts
-        set(Calendar.HOUR_OF_DAY, 0)
-        set(Calendar.MINUTE, 0)
-        set(Calendar.SECOND, 0)
-        set(Calendar.MILLISECOND, 0)
-    }
+private val sharedCalendar = ThreadLocal.withInitial { Calendar.getInstance() }
+
+private fun startOfDayMillis(
+    ts: Long,
+    cal: Calendar = sharedCalendar.get() ?: Calendar.getInstance()
+): Long {
+    cal.timeInMillis = ts
+    cal.set(Calendar.HOUR_OF_DAY, 0)
+    cal.set(Calendar.MINUTE, 0)
+    cal.set(Calendar.SECOND, 0)
+    cal.set(Calendar.MILLISECOND, 0)
     return cal.timeInMillis
 }
 
 private fun startOfTodayMillis(): Long = startOfDayMillis(System.currentTimeMillis())
 
 private fun subtractDaysFromStartOfDay(dayStartMillis: Long, days: Int): Long {
-    val cal = Calendar.getInstance().apply {
-        timeInMillis = dayStartMillis
-        add(Calendar.DAY_OF_YEAR, -days)
-    }
+    val cal = sharedCalendar.get() ?: Calendar.getInstance()
+    cal.timeInMillis = dayStartMillis
+    cal.add(Calendar.DAY_OF_YEAR, -days)
     return cal.timeInMillis
 }
 
@@ -1027,15 +1043,20 @@ private val shortDateFormat = ThreadLocal.withInitial { SimpleDateFormat("dd.MM"
 private fun formatShortDate(ts: Long): String =
     shortDateFormat.get()?.format(Date(ts)) ?: ""
 
-private fun formatDayHeaderLabel(dayStartMillis: Long, lang: String): String {
-    val today = startOfTodayMillis()
-    val yesterday = subtractDaysFromStartOfDay(today, 1)
-    if (dayStartMillis == today) return AppStrings.todayLabel(lang)
-    if (dayStartMillis == yesterday) return AppStrings.yesterdayLabel(lang)
+private fun formatDayHeaderLabel(
+    dayStartMillis: Long,
+    lang: String,
+    todayStartMillis: Long,
+    yesterdayStartMillis: Long,
+    cal: Calendar
+): String {
+    if (dayStartMillis == todayStartMillis) return AppStrings.todayLabel(lang)
+    if (dayStartMillis == yesterdayStartMillis) return AppStrings.yesterdayLabel(lang)
 
-    val dayCal = Calendar.getInstance().apply { timeInMillis = dayStartMillis }
-    val nowCal = Calendar.getInstance()
-    val sameYear = dayCal.get(Calendar.YEAR) == nowCal.get(Calendar.YEAR)
+    cal.timeInMillis = System.currentTimeMillis()
+    val currentYear = cal.get(Calendar.YEAR)
+    cal.timeInMillis = dayStartMillis
+    val sameYear = cal.get(Calendar.YEAR) == currentYear
     val locale = when (lang) {
         "ru" -> Locale("ru")
         "en" -> Locale.ENGLISH

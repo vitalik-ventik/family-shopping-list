@@ -115,7 +115,12 @@ class ShoppingRepository(private val context: Context) {
 
         return try {
             val groupId = normalizedGroupId(config)
-            activeGroupKey = "${projectId}_$groupId"
+            val groupKey = "${projectId}_$groupId"
+            activeGroupKey = groupKey
+            val cachedItems = prefs.getCachedItems(groupKey)
+            if (cachedItems.isNotEmpty()) {
+                _items.value = cachedItems.sortedByDescending { it.createdAt }
+            }
             val appName = "app_${projectId}_$groupId"
 
             ensureDefaultFirebaseAppForFcm(apiKey, projectId, appId, storageBucket, senderId)
@@ -306,7 +311,11 @@ class ShoppingRepository(private val context: Context) {
                         .mapNotNull { it.toShoppingItemSafe() }
                         .sortedByDescending { it.createdAt }
 
-                    _items.value = fetched
+                    val changed = fetched != _items.value
+                    if (changed) {
+                        _items.value = fetched
+                        prefs.saveCachedItems(groupKey, fetched)
+                    }
                     _isConnected.value = true
                     _syncError.value = null
                     mergeRecentFromItems(fetched)
@@ -414,6 +423,7 @@ class ShoppingRepository(private val context: Context) {
                     .sortedByDescending { it.createdAt }
 
                 _items.value = fetchedItems
+                prefs.saveCachedItems(groupKey, fetchedItems)
                 mergeRecentFromItems(fetchedItems)
                 handleNewItemsNotification(groupKey, fetchedItems, fromCache = false)
 
@@ -504,6 +514,14 @@ class ShoppingRepository(private val context: Context) {
         }
     }
 
+    private fun persistItemsCacheAsync(itemsSnapshot: List<ShoppingItem>) {
+        val groupKeyCopy = activeGroupKey
+        if (groupKeyCopy.isBlank()) return
+        workerScope.launch {
+            prefs.saveCachedItems(groupKeyCopy, itemsSnapshot)
+        }
+    }
+
     suspend fun toggleItem(item: ShoppingItem) {
         recordRecentAsync(
             RecentItem(
@@ -516,7 +534,7 @@ class ShoppingRepository(private val context: Context) {
         )
         val newCompleted = !item.completed
         val newCompletedAt = if (newCompleted) System.currentTimeMillis() else null
-        _items.value = _items.value.map {
+        val nextItems = _items.value.map {
             if (it.id == item.id) {
                 it.copy(
                     completed = newCompleted,
@@ -526,6 +544,8 @@ class ShoppingRepository(private val context: Context) {
                 )
             } else it
         }
+        _items.value = nextItems
+        persistItemsCacheAsync(nextItems)
         val firestore = firestoreInstance ?: return
         val groupId = normalizedGroupId(prefs.getFirebaseConfig())
         firestore.collection("family_groups")
@@ -545,7 +565,7 @@ class ShoppingRepository(private val context: Context) {
 
     suspend fun cancelItem(item: ShoppingItem) {
         val now = System.currentTimeMillis()
-        _items.value = _items.value.map {
+        val nextItems = _items.value.map {
             if (it.id == item.id) {
                 it.copy(
                     cancelled = true,
@@ -555,6 +575,8 @@ class ShoppingRepository(private val context: Context) {
                 )
             } else it
         }
+        _items.value = nextItems
+        persistItemsCacheAsync(nextItems)
         val firestore = firestoreInstance ?: return
         val groupId = normalizedGroupId(prefs.getFirebaseConfig())
         firestore.collection("family_groups")
@@ -573,11 +595,13 @@ class ShoppingRepository(private val context: Context) {
     }
 
     suspend fun restoreItem(item: ShoppingItem) {
-        _items.value = _items.value.map {
+        val nextItems = _items.value.map {
             if (it.id == item.id) {
                 it.copy(cancelled = false, cancelledAt = null)
             } else it
         }
+        _items.value = nextItems
+        persistItemsCacheAsync(nextItems)
         val firestore = firestoreInstance ?: return
         val groupId = normalizedGroupId(prefs.getFirebaseConfig())
         firestore.collection("family_groups")
@@ -603,7 +627,9 @@ class ShoppingRepository(private val context: Context) {
             )
         )
         locallyCreatedIds.add(item.id)
-        _items.value = listOf(item) + _items.value
+        val nextItems = listOf(item) + _items.value
+        _items.value = nextItems
+        persistItemsCacheAsync(nextItems)
         if (activeGroupKey.isNotBlank()) {
             val groupKeyCopy = activeGroupKey
             workerScope.launch {
@@ -721,7 +747,9 @@ class ShoppingRepository(private val context: Context) {
     }
 
     suspend fun deleteItem(itemId: String) {
-        _items.value = _items.value.filterNot { it.id == itemId }
+        val nextItems = _items.value.filterNot { it.id == itemId }
+        _items.value = nextItems
+        persistItemsCacheAsync(nextItems)
         val firestore = firestoreInstance ?: return
         val groupId = normalizedGroupId(prefs.getFirebaseConfig())
         firestore.collection("family_groups")
@@ -733,7 +761,9 @@ class ShoppingRepository(private val context: Context) {
     }
 
     suspend fun clearCompletedItems() {
-        _items.value = _items.value.filterNot { it.completed && !it.cancelled }
+        val nextItems = _items.value.filterNot { it.completed && !it.cancelled }
+        _items.value = nextItems
+        persistItemsCacheAsync(nextItems)
         val firestore = firestoreInstance ?: return
         val groupId = normalizedGroupId(prefs.getFirebaseConfig())
         val completed = firestore.collection("family_groups")
@@ -751,7 +781,9 @@ class ShoppingRepository(private val context: Context) {
     }
 
     suspend fun clearCancelledItems() {
-        _items.value = _items.value.filterNot { it.cancelled }
+        val nextItems = _items.value.filterNot { it.cancelled }
+        _items.value = nextItems
+        persistItemsCacheAsync(nextItems)
         val firestore = firestoreInstance ?: return
         val groupId = normalizedGroupId(prefs.getFirebaseConfig())
         val cancelled = firestore.collection("family_groups")
@@ -905,7 +937,9 @@ class ShoppingRepository(private val context: Context) {
             }
         }
 
-        _items.value = if (mergeMode) newItems + _items.value else newItems
+        val nextItems = if (mergeMode) newItems + _items.value else newItems
+        _items.value = nextItems
+        persistItemsCacheAsync(nextItems)
         val firestore = firestoreInstance ?: return
 
         val groupId = normalizedGroupId(prefs.getFirebaseConfig())

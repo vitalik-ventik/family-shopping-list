@@ -309,53 +309,56 @@ object AppStrings {
         else -> "Почати з нуля"
     }
 
+    private val ukCategoryMap = mapOf(
+        "cat_produce" to "Овочі та фрукти",
+        "cat_dairy" to "Молочні продукти та яйця",
+        "cat_bakery" to "Випічка та хліб",
+        "cat_meat" to "М'ясо та морепродукти",
+        "cat_pantry" to "Бакалія та крупи",
+        "cat_frozen" to "Заморожені продукти",
+        "cat_snacks" to "Снеки та солодощі",
+        "cat_beverages" to "Напої",
+        "cat_household" to "Побутова хімія та дім",
+        "cat_personal" to "Особиста гігієна",
+        "cat_other" to "Різне та інше"
+    )
+
+    private val ruCategoryMap = mapOf(
+        "cat_produce" to "Овощи и фрукты",
+        "cat_dairy" to "Молочные продукты и яйца",
+        "cat_bakery" to "Выпечка и хлеб",
+        "cat_meat" to "Мясо и морепродукты",
+        "cat_pantry" to "Бакалея и крупы",
+        "cat_frozen" to "Замороженные продукты",
+        "cat_snacks" to "Снеки и сладости",
+        "cat_beverages" to "Напитки",
+        "cat_household" to "Бытовая химия и дом",
+        "cat_personal" to "Личная гигиена",
+        "cat_other" to "Разное и прочее"
+    )
+
+    private val enCategoryMap = mapOf(
+        "cat_produce" to "Produce",
+        "cat_dairy" to "Dairy & Eggs",
+        "cat_bakery" to "Bakery",
+        "cat_meat" to "Meat & Seafood",
+        "cat_pantry" to "Pantry & Grains",
+        "cat_frozen" to "Frozen",
+        "cat_snacks" to "Snacks & Sweets",
+        "cat_beverages" to "Beverages",
+        "cat_household" to "Household & Cleaning",
+        "cat_personal" to "Personal Care",
+        "cat_other" to "Other & Miscellaneous"
+    )
+
     fun categoryName(category: Category, lang: String): String {
-        val ukMap = mapOf(
-            "cat_produce" to "Овочі та фрукти",
-            "cat_dairy" to "Молочні продукти та яйця",
-            "cat_bakery" to "Випічка та хліб",
-            "cat_meat" to "М'ясо та морепродукти",
-            "cat_pantry" to "Бакалія та крупи",
-            "cat_frozen" to "Заморожені продукти",
-            "cat_snacks" to "Снеки та солодощі",
-            "cat_beverages" to "Напої",
-            "cat_household" to "Побутова хімія та дім",
-            "cat_personal" to "Особиста гігієна",
-            "cat_other" to "Різне та інше"
-        )
-        val ruMap = mapOf(
-            "cat_produce" to "Овощи и фрукты",
-            "cat_dairy" to "Молочные продукты и яйца",
-            "cat_bakery" to "Выпечка и хлеб",
-            "cat_meat" to "Мясо и морепродукты",
-            "cat_pantry" to "Бакалея и крупы",
-            "cat_frozen" to "Замороженные продукты",
-            "cat_snacks" to "Снеки и сладости",
-            "cat_beverages" to "Напитки",
-            "cat_household" to "Бытовая химия и дом",
-            "cat_personal" to "Личная гигиена",
-            "cat_other" to "Разное и прочее"
-        )
-        val enMap = mapOf(
-            "cat_produce" to "Produce",
-            "cat_dairy" to "Dairy & Eggs",
-            "cat_bakery" to "Bakery",
-            "cat_meat" to "Meat & Seafood",
-            "cat_pantry" to "Pantry & Grains",
-            "cat_frozen" to "Frozen",
-            "cat_snacks" to "Snacks & Sweets",
-            "cat_beverages" to "Beverages",
-            "cat_household" to "Household & Cleaning",
-            "cat_personal" to "Personal Care",
-            "cat_other" to "Other & Miscellaneous"
-        )
         if (category.customName && category.name.isNotBlank()) {
             return category.name
         }
         return when (lang) {
-            "ru" -> ruMap[category.id]
-            "en" -> enMap[category.id]
-            else -> ukMap[category.id]
+            "ru" -> ruCategoryMap[category.id]
+            "en" -> enCategoryMap[category.id]
+            else -> ukCategoryMap[category.id]
         } ?: category.name
     }
 

@@ -1,24 +1,30 @@
 package com.familyshopping.app.ui.theme
 
+import android.util.LruCache
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.math.cos
@@ -189,6 +195,23 @@ fun IconVisualConfig.borderColor(isDark: Boolean, isMuted: Boolean): Color {
     return if (isMuted) base.copy(alpha = 0.45f) else base
 }
 
+private data class GlowCacheKey(
+    val visual: IconVisualConfig,
+    val isDark: Boolean,
+    val isMuted: Boolean,
+    val mutedTargetArgb: ULong
+)
+
+private data class DoodleCacheKey(
+    val group: DoodlePatternGroup,
+    val variant: Int,
+    val colorArgb: ULong,
+    val densityPercent: Int
+)
+
+private val glowBitmapCache = LruCache<GlowCacheKey, ImageBitmap>(64)
+private val doodleBrushCache = LruCache<DoodleCacheKey, ShaderBrush>(64)
+
 @Composable
 fun Modifier.telegramCategoryBackground(
     visual: IconVisualConfig,
@@ -197,38 +220,148 @@ fun Modifier.telegramCategoryBackground(
     mutedTarget: Color
 ): Modifier {
     val cachedModifier = remember(visual, isDark, isMuted, mutedTarget) {
-        Modifier.drawWithCache {
-            val w = size.width.roundToInt()
-            val h = size.height.roundToInt()
-            if (w < 1 || h < 1) {
-                onDrawBehind {}
-            } else {
-                val bitmap = ImageBitmap(w, h)
-                val canvas = Canvas(bitmap)
-                val drawScope = CanvasDrawScope()
-                drawScope.draw(
-                    density = this,
-                    layoutDirection = layoutDirection,
-                    canvas = canvas,
-                    size = Size(w.toFloat(), h.toFloat())
-                ) {
-                    drawTelegramCategoryBackground(
-                        visual = visual,
-                        isDark = isDark,
-                        isMuted = isMuted,
-                        mutedTarget = mutedTarget
-                    )
-                }
-                onDrawBehind {
-                    drawImage(bitmap)
-                }
-            }
+        Modifier.drawBehind {
+            drawTelegramCategoryBackground(
+                visual = visual,
+                isDark = isDark,
+                isMuted = isMuted,
+                mutedTarget = mutedTarget
+            )
         }
     }
     return this.then(cachedModifier)
 }
 
 fun DrawScope.drawTelegramCategoryBackground(
+    visual: IconVisualConfig,
+    isDark: Boolean,
+    isMuted: Boolean,
+    mutedTarget: Color
+) {
+    val dstW = size.width.roundToInt()
+    val dstH = size.height.roundToInt()
+    if (dstW < 1 || dstH < 1) return
+
+    val glowKey = GlowCacheKey(visual, isDark, isMuted, mutedTarget.value)
+    val glowBitmap = glowBitmapCache.get(glowKey) ?: run {
+        val gw = 128
+        val gh = 64
+        val bmp = ImageBitmap(gw, gh)
+        val canvas = Canvas(bmp)
+        CanvasDrawScope().draw(
+            density = this,
+            layoutDirection = layoutDirection,
+            canvas = canvas,
+            size = Size(gw.toFloat(), gh.toFloat())
+        ) {
+            drawGlowMesh(
+                visual = visual,
+                isDark = isDark,
+                isMuted = isMuted,
+                mutedTarget = mutedTarget
+            )
+        }
+        glowBitmapCache.put(glowKey, bmp)
+        bmp
+    }
+    drawImage(
+        image = glowBitmap,
+        dstSize = IntSize(dstW, dstH),
+        filterQuality = FilterQuality.Medium
+    )
+
+    val sat = visual.saturation
+    val strokeAlpha = when {
+        isMuted -> 0.045f
+        isDark -> 0.095f
+        else -> 0.085f
+    }
+    val doodleColor = if (isDark) {
+        safeHsl(visual.h2, sat * 0.50f, 0.84f, strokeAlpha)
+    } else {
+        safeHsl(visual.h3, sat * 0.65f, 0.28f, strokeAlpha)
+    }
+
+    val doodleKey = DoodleCacheKey(
+        group = visual.patternGroup,
+        variant = visual.variant,
+        colorArgb = doodleColor.value,
+        densityPercent = (density * 100f).roundToInt()
+    )
+    val doodleBrush = doodleBrushCache.get(doodleKey) ?: run {
+        val cellW = 54.dp.toPx()
+        val cellH = 44.dp.toPx()
+        val tileW = (cellW * 2f).roundToInt().coerceAtLeast(32)
+        val tileH = (cellH * 2f).roundToInt().coerceAtLeast(32)
+        val tw = tileW.toFloat()
+        val th = tileH.toFloat()
+        val stroke = Stroke(
+            width = 1.25.dp.toPx(),
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round
+        )
+        val iconScale = 14.dp.toPx()
+        val angles = floatArrayOf(-18f, 14f, -10f, 22f, -24f, 8f)
+
+        val tileBmp = ImageBitmap(tileW, tileH)
+        val tileCanvas = Canvas(tileBmp)
+        CanvasDrawScope().draw(
+            density = this,
+            layoutDirection = layoutDirection,
+            canvas = tileCanvas,
+            size = Size(tw, th)
+        ) {
+            // Row 0: two staggered cells
+            val r0c0Angle = angles[visual.variant % angles.size]
+            withTransform({
+                translate(left = tw * 0.25f, top = th * 0.25f)
+                rotate(degrees = r0c0Angle, pivot = Offset.Zero)
+            }) {
+                drawDoodleShape(visual.patternGroup, visual.variant % 4, iconScale, doodleColor, stroke)
+            }
+
+            val r0c1Angle = angles[(2 + visual.variant) % angles.size]
+            withTransform({
+                translate(left = tw * 0.75f, top = th * 0.25f)
+                rotate(degrees = r0c1Angle, pivot = Offset.Zero)
+            }) {
+                drawDoodleShape(visual.patternGroup, (1 + visual.variant) % 4, iconScale, doodleColor, stroke)
+            }
+
+            // Row 1: offset by half cell width (center + edge wrap for seamless TileMode.Repeated)
+            val r1c0Angle = angles[(5 + visual.variant) % angles.size]
+            withTransform({
+                translate(left = tw * 0.50f, top = th * 0.75f)
+                rotate(degrees = r1c0Angle, pivot = Offset.Zero)
+            }) {
+                drawDoodleShape(visual.patternGroup, (3 + visual.variant) % 4, iconScale, doodleColor, stroke)
+            }
+
+            val r1c1Angle = angles[(1 + visual.variant) % angles.size]
+            val r1c1Shape = (2 + visual.variant) % 4
+            withTransform({
+                translate(left = 0f, top = th * 0.75f)
+                rotate(degrees = r1c1Angle, pivot = Offset.Zero)
+            }) {
+                drawDoodleShape(visual.patternGroup, r1c1Shape, iconScale, doodleColor, stroke)
+            }
+            withTransform({
+                translate(left = tw, top = th * 0.75f)
+                rotate(degrees = r1c1Angle, pivot = Offset.Zero)
+            }) {
+                drawDoodleShape(visual.patternGroup, r1c1Shape, iconScale, doodleColor, stroke)
+            }
+        }
+
+        val brush = ShaderBrush(ImageShader(tileBmp, TileMode.Repeated, TileMode.Repeated))
+        doodleBrushCache.put(doodleKey, brush)
+        brush
+    }
+
+    drawRect(brush = doodleBrush)
+}
+
+private fun DrawScope.drawGlowMesh(
     visual: IconVisualConfig,
     isDark: Boolean,
     isMuted: Boolean,
@@ -252,11 +385,9 @@ fun DrawScope.drawTelegramCategoryBackground(
         }
     }
 
-    // Base subtle tinted fill
     val baseFill = resolveColor(visual.h1, 0.48f, 0.95f, 0.13f, 1f)
     drawRect(color = baseFill)
 
-    // 4-color corner mesh glows (Telegram-style multi-color organic blend)
     val radius = maxOf(w, h) * 0.92f
     val centers = when (visual.variant % 4) {
         0 -> listOf(
@@ -301,53 +432,6 @@ fun DrawScope.drawTelegramCategoryBackground(
                 radius = radius
             )
         )
-    }
-
-    // Monoline Telegram-style contour doodles tiled in a staggered pattern
-    val strokeAlpha = when {
-        isMuted -> 0.045f
-        isDark -> 0.095f
-        else -> 0.085f
-    }
-    val doodleColor = if (isDark) {
-        safeHsl(visual.h2, sat * 0.50f, 0.84f, strokeAlpha)
-    } else {
-        safeHsl(visual.h3, sat * 0.65f, 0.28f, strokeAlpha)
-    }
-
-    val stroke = Stroke(
-        width = 1.25.dp.toPx(),
-        cap = StrokeCap.Round,
-        join = StrokeJoin.Round
-    )
-    val tileW = 54.dp.toPx()
-    val tileH = 44.dp.toPx()
-    val cols = (w / tileW).toInt() + 2
-    val rows = (h / tileH).toInt() + 2
-    val angles = floatArrayOf(-18f, 14f, -10f, 22f, -24f, 8f)
-
-    for (row in 0 until rows) {
-        val xShift = if (row % 2 == 1) tileW * 0.5f else 0f
-        for (col in 0 until cols) {
-            val cx = col * tileW + xShift + tileW * 0.35f
-            val cy = row * tileH + tileH * 0.45f
-            val shapeIdx = (row * 3 + col + visual.variant) % 4
-            val angle = angles[(row * 5 + col * 2 + visual.variant) % angles.size]
-            val iconScale = 14.dp.toPx()
-
-            withTransform({
-                translate(left = cx, top = cy)
-                rotate(degrees = angle, pivot = Offset.Zero)
-            }) {
-                drawDoodleShape(
-                    group = visual.patternGroup,
-                    shapeIdx = shapeIdx,
-                    r = iconScale,
-                    color = doodleColor,
-                    stroke = stroke
-                )
-            }
-        }
     }
 }
 

@@ -7,6 +7,8 @@ import android.media.SoundPool
 import com.familyshopping.app.R
 
 object SoundEffectPlayer {
+    private const val BOUGHT_SOUND_VOLUME = 0.675f
+
     @Volatile
     private var soundPool: SoundPool? = null
 
@@ -43,12 +45,12 @@ object SoundEffectPlayer {
         preload(appContext)
         val pool = soundPool
         if (pool != null && boughtSoundLoaded && boughtSoundId != 0) {
-            pool.play(boughtSoundId, 0.9f, 0.9f, 1, 0, 1.0f)
+            pool.play(boughtSoundId, BOUGHT_SOUND_VOLUME, BOUGHT_SOUND_VOLUME, 1, 0, 1.0f)
             return
         }
         runCatching {
             MediaPlayer.create(appContext, R.raw.pencil_bought)?.apply {
-                setVolume(0.9f, 0.9f)
+                setVolume(BOUGHT_SOUND_VOLUME, BOUGHT_SOUND_VOLUME)
                 setOnCompletionListener { mp ->
                     runCatching { mp.release() }
                 }

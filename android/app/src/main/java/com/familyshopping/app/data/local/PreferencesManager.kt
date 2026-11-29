@@ -6,8 +6,10 @@ import com.familyshopping.app.data.model.Category
 import com.familyshopping.app.data.model.FirebaseConfig
 import com.familyshopping.app.data.model.NotificationSchedule
 import com.familyshopping.app.data.model.RecentItem
+import com.familyshopping.app.data.model.ShoppingItem
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.util.Locale
 
 /**
@@ -16,8 +18,9 @@ import java.util.Locale
  */
 class PreferencesManager(context: Context) {
 
+    private val appContext = context.applicationContext
     private val prefs: SharedPreferences =
-        context.getSharedPreferences("family_shopping_prefs", Context.MODE_PRIVATE)
+        appContext.getSharedPreferences("family_shopping_prefs", Context.MODE_PRIVATE)
 
     companion object {
         private const val KEY_API_KEY = "firebase_api_key"
@@ -282,6 +285,79 @@ class PreferencesManager(context: Context) {
                     color = obj.optString("color", "#10b981"),
                     order = obj.optInt("order", i),
                     customName = obj.optBoolean("customName", false)
+                )
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun itemsCacheFile(groupKey: String): File {
+        val safeKey = groupKey.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "default" }
+        return File(appContext.filesDir, "items_cache_${safeKey}.json")
+    }
+
+    fun saveCachedItems(groupKey: String, items: List<ShoppingItem>) {
+        if (groupKey.isBlank()) return
+        runCatching {
+            val array = JSONArray()
+            items.forEach { item ->
+                val obj = JSONObject().apply {
+                    put("id", item.id)
+                    put("title", item.title)
+                    put("categoryId", item.categoryId)
+                    put("quantity", item.quantity)
+                    put("unit", item.unit)
+                    put("completed", item.completed)
+                    put("cancelled", item.cancelled)
+                    put("createdAt", item.createdAt)
+                    put("urgent", item.urgent)
+                    item.note?.let { put("note", it) }
+                    item.completedAt?.let { put("completedAt", it) }
+                    item.cancelledAt?.let { put("cancelledAt", it) }
+                    item.addedBy?.let { put("addedBy", it) }
+                    item.estimatedPrice?.let { put("estimatedPrice", it) }
+                }
+                array.put(obj)
+            }
+            val target = itemsCacheFile(groupKey)
+            val tmp = File(appContext.filesDir, "${target.name}.tmp")
+            tmp.writeText(array.toString(), Charsets.UTF_8)
+            if (!tmp.renameTo(target)) {
+                target.writeText(array.toString(), Charsets.UTF_8)
+                tmp.delete()
+            }
+        }
+    }
+
+    fun getCachedItems(groupKey: String): List<ShoppingItem> {
+        if (groupKey.isBlank()) return emptyList()
+        val file = itemsCacheFile(groupKey)
+        if (!file.exists()) return emptyList()
+        return try {
+            val raw = file.readText(Charsets.UTF_8)
+            if (raw.isBlank()) return emptyList()
+            val array = JSONArray(raw)
+            (0 until array.length()).mapNotNull { i ->
+                val obj = array.getJSONObject(i)
+                val id = obj.optString("id", "").trim()
+                val title = obj.optString("title", "").trim()
+                if (id.isEmpty() || title.isEmpty()) null
+                else ShoppingItem(
+                    id = id,
+                    title = title,
+                    categoryId = obj.optString("categoryId", "cat_produce"),
+                    quantity = obj.optInt("quantity", 1),
+                    unit = obj.optString("unit", "pcs"),
+                    note = if (obj.has("note") && !obj.isNull("note")) obj.optString("note") else null,
+                    completed = obj.optBoolean("completed", false),
+                    completedAt = if (obj.has("completedAt") && !obj.isNull("completedAt")) obj.optLong("completedAt") else null,
+                    cancelled = obj.optBoolean("cancelled", false),
+                    cancelledAt = if (obj.has("cancelledAt") && !obj.isNull("cancelledAt")) obj.optLong("cancelledAt") else null,
+                    createdAt = obj.optLong("createdAt", 0L),
+                    addedBy = if (obj.has("addedBy") && !obj.isNull("addedBy")) obj.optString("addedBy") else null,
+                    urgent = obj.optBoolean("urgent", false),
+                    estimatedPrice = if (obj.has("estimatedPrice") && !obj.isNull("estimatedPrice")) obj.optDouble("estimatedPrice") else null
                 )
             }
         } catch (_: Exception) {
