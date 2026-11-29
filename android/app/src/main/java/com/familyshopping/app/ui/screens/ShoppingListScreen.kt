@@ -1,6 +1,7 @@
 package com.familyshopping.app.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,7 +30,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Block
-import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -37,7 +37,6 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StickyNote2
@@ -76,8 +75,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -94,8 +102,8 @@ import com.familyshopping.app.data.model.ShoppingItem
 import com.familyshopping.app.ui.AppStrings
 import com.familyshopping.app.ui.theme.LocalAppExtendedColors
 import com.familyshopping.app.ui.theme.borderColor
-import com.familyshopping.app.ui.theme.drawTelegramCategoryBackground
 import com.familyshopping.app.ui.theme.resolveIconVisual
+import com.familyshopping.app.ui.theme.telegramCategoryBackground
 
 private enum class AndroidStatusFilter {
     PENDING,
@@ -149,10 +157,25 @@ fun ShoppingListScreen(
     var weeksLoaded by remember { mutableIntStateOf(0) }
     var showAllHistory by remember { mutableStateOf(false) }
 
-    val pendingCount = items.count { !it.completed && !it.cancelled }
-    val urgentCount = items.count { !it.completed && !it.cancelled && it.urgent }
-    val completedCount = items.count { it.completed && !it.cancelled }
-    val cancelledCount = items.count { it.cancelled }
+    val (pendingCount, urgentCount, completedCount, cancelledCount) = remember(items) {
+        var pending = 0
+        var urgent = 0
+        var completed = 0
+        var cancelled = 0
+        items.forEach { item ->
+            when {
+                item.cancelled -> cancelled++
+                item.completed -> completed++
+                else -> {
+                    pending++
+                    if (item.urgent) urgent++
+                }
+            }
+        }
+        intArrayOf(pending, urgent, completed, cancelled)
+    }.let { counts ->
+        listOf(counts[0], counts[1], counts[2], counts[3])
+    }
     val allTotalCount = items.size
 
     LaunchedEffect(urgentCount, statusFilter) {
@@ -172,6 +195,7 @@ fun ShoppingListScreen(
             statusFilter == AndroidStatusFilter.CANCELLED
 
     val todayStart = remember(items) { startOfTodayMillis() }
+    val tomorrowStart = remember(todayStart) { subtractDaysFromStartOfDay(todayStart, -1) }
     val windowStart = remember(todayStart, weeksLoaded) {
         if (weeksLoaded <= 0) todayStart else subtractDaysFromStartOfDay(todayStart, weeksLoaded * 7)
     }
@@ -314,16 +338,42 @@ fun ShoppingListScreen(
                     }
                 },
                 actions = {
+                    val sortDesc = if (sortByCategory) {
+                        AppStrings.sortByCategoryDateLabel(lang)
+                    } else {
+                        AppStrings.sortByDateLabel(lang)
+                    }
+                    val sortContainerColor = if (sortByCategory) {
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                    } else {
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
+                    }
+                    val sortBorderColor = if (sortByCategory) {
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                    } else {
+                        extended.cardBorder.copy(alpha = 0.75f)
+                    }
+                    val sortIconTint = if (sortByCategory) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        extended.titleText.copy(alpha = 0.85f)
+                    }
                     IconButton(onClick = onToggleSortByCategory) {
-                        Icon(
-                            imageVector = if (sortByCategory) Icons.Default.Category else Icons.Default.Schedule,
-                            contentDescription = if (sortByCategory) {
-                                AppStrings.sortByCategoryDateLabel(lang)
-                            } else {
-                                AppStrings.sortByDateLabel(lang)
-                            },
-                            tint = if (sortByCategory) MaterialTheme.colorScheme.primary else extended.mutedText
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(sortContainerColor)
+                                .border(1.dp, sortBorderColor, RoundedCornerShape(10.dp))
+                                .semantics { contentDescription = sortDesc },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            SortModeToggleIcon(
+                                sortByCategory = sortByCategory,
+                                tint = sortIconTint,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
                     Box {
                         TextButton(
@@ -647,6 +697,8 @@ fun ShoppingListScreen(
                                     showAddedBy = showAddedBy,
                                     showTimestamps = showTimestamps,
                                     categoryBackgroundsEnabled = categoryBackgroundsEnabled,
+                                    todayStartMillis = todayStart,
+                                    tomorrowStartMillis = tomorrowStart,
                                     onToggle = { onToggleItem(item) },
                                     onCancel = { pendingConfirmAction = PendingConfirmAction.CancelItem(item) },
                                     onRestore = { onRestoreItem(item) },
@@ -687,6 +739,8 @@ fun ShoppingListScreen(
                                     showAddedBy = showAddedBy,
                                     showTimestamps = showTimestamps,
                                     categoryBackgroundsEnabled = categoryBackgroundsEnabled,
+                                    todayStartMillis = todayStart,
+                                    tomorrowStartMillis = tomorrowStart,
                                     onToggle = { onToggleItem(item) },
                                     onCancel = { pendingConfirmAction = PendingConfirmAction.CancelItem(item) },
                                     onRestore = { onRestoreItem(item) },
@@ -705,6 +759,8 @@ fun ShoppingListScreen(
                                 showAddedBy = showAddedBy,
                                 showTimestamps = showTimestamps,
                                 categoryBackgroundsEnabled = categoryBackgroundsEnabled,
+                                todayStartMillis = todayStart,
+                                tomorrowStartMillis = tomorrowStart,
                                 onToggle = { onToggleItem(item) },
                                 onCancel = { pendingConfirmAction = PendingConfirmAction.CancelItem(item) },
                                 onRestore = { onRestoreItem(item) },
@@ -844,6 +900,107 @@ private fun itemSortTimestamp(item: ShoppingItem, filter: AndroidStatusFilter): 
     )
 }
 
+@Composable
+private fun SortModeToggleIcon(
+    sortByCategory: Boolean,
+    tint: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val u = size.minDimension / 24f
+        val stroke = Stroke(
+            width = 1.65f * u,
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round
+        )
+        val softFill = tint.copy(alpha = 0.22f)
+
+        if (sortByCategory) {
+            // 2x2 rounded category tiles with soft two-tone accent
+            val tileSize = Size(4.6f * u, 4.6f * u)
+            val tileRadius = CornerRadius(1.5f * u, 1.5f * u)
+
+            val tl = Offset(2.2f * u, 4.8f * u)
+            val tr = Offset(9.4f * u, 4.8f * u)
+            val bl = Offset(2.2f * u, 12.2f * u)
+            val br = Offset(9.4f * u, 12.2f * u)
+
+            drawRoundRect(color = softFill, topLeft = tl, size = tileSize, cornerRadius = tileRadius)
+            drawRoundRect(color = tint, topLeft = tl, size = tileSize, cornerRadius = tileRadius, style = stroke)
+
+            drawRoundRect(color = tint, topLeft = tr, size = tileSize, cornerRadius = tileRadius, style = stroke)
+            drawRoundRect(color = tint, topLeft = bl, size = tileSize, cornerRadius = tileRadius, style = stroke)
+
+            drawRoundRect(color = softFill, topLeft = br, size = tileSize, cornerRadius = tileRadius)
+            drawRoundRect(color = tint, topLeft = br, size = tileSize, cornerRadius = tileRadius, style = stroke)
+        } else {
+            // Rounded calendar page with top binding pins, soft header band, and date grid dots
+            val calTopLeft = Offset(2.2f * u, 4.8f * u)
+            val calSize = Size(12.2f * u, 14.0f * u)
+            val calRadius = CornerRadius(2.4f * u, 2.4f * u)
+
+            clipRect(bottom = 9.0f * u) {
+                drawRoundRect(
+                    color = softFill,
+                    topLeft = calTopLeft,
+                    size = calSize,
+                    cornerRadius = calRadius
+                )
+            }
+            drawRoundRect(
+                color = tint,
+                topLeft = calTopLeft,
+                size = calSize,
+                cornerRadius = calRadius,
+                style = stroke
+            )
+            // Binding pins
+            drawLine(
+                color = tint,
+                start = Offset(5.7f * u, 2.7f * u),
+                end = Offset(5.7f * u, 5.6f * u),
+                strokeWidth = 1.65f * u,
+                cap = StrokeCap.Round
+            )
+            drawLine(
+                color = tint,
+                start = Offset(10.9f * u, 2.7f * u),
+                end = Offset(10.9f * u, 5.6f * u),
+                strokeWidth = 1.65f * u,
+                cap = StrokeCap.Round
+            )
+            // Header divider
+            drawLine(
+                color = tint,
+                start = Offset(2.5f * u, 9.0f * u),
+                end = Offset(14.1f * u, 9.0f * u),
+                strokeWidth = 1.45f * u,
+                cap = StrokeCap.Round
+            )
+            // Clean calendar date dots
+            drawCircle(color = tint, radius = 1.1f * u, center = Offset(5.8f * u, 12.3f * u))
+            drawCircle(color = tint, radius = 1.1f * u, center = Offset(10.6f * u, 12.3f * u))
+            drawCircle(color = tint, radius = 1.1f * u, center = Offset(5.8f * u, 15.6f * u))
+        }
+
+        // Crisp downward sort arrow on the right
+        val arrowX = 19.4f * u
+        drawLine(
+            color = tint,
+            start = Offset(arrowX, 4.8f * u),
+            end = Offset(arrowX, 18.6f * u),
+            strokeWidth = 1.65f * u,
+            cap = StrokeCap.Round
+        )
+        val chevron = Path().apply {
+            moveTo(16.9f * u, 16.0f * u)
+            lineTo(arrowX, 18.8f * u)
+            lineTo(21.9f * u, 16.0f * u)
+        }
+        drawPath(path = chevron, color = tint, style = stroke)
+    }
+}
+
 private fun startOfDayMillis(ts: Long): Long {
     val cal = Calendar.getInstance().apply {
         timeInMillis = ts
@@ -865,8 +1022,10 @@ private fun subtractDaysFromStartOfDay(dayStartMillis: Long, days: Int): Long {
     return cal.timeInMillis
 }
 
+private val shortDateFormat = ThreadLocal.withInitial { SimpleDateFormat("dd.MM", Locale.getDefault()) }
+
 private fun formatShortDate(ts: Long): String =
-    SimpleDateFormat("dd.MM", Locale.getDefault()).format(Date(ts))
+    shortDateFormat.get()?.format(Date(ts)) ?: ""
 
 private fun formatDayHeaderLabel(dayStartMillis: Long, lang: String): String {
     val today = startOfTodayMillis()
@@ -886,13 +1045,16 @@ private fun formatDayHeaderLabel(dayStartMillis: Long, lang: String): String {
     return SimpleDateFormat(pattern, locale).format(Date(dayStartMillis))
 }
 
-private fun formatAndroidTimestamp(ts: Long): String {
-    val itemCal = Calendar.getInstance().apply { timeInMillis = ts }
-    val nowCal = Calendar.getInstance()
-    val sameDay = itemCal.get(Calendar.YEAR) == nowCal.get(Calendar.YEAR) &&
-        itemCal.get(Calendar.DAY_OF_YEAR) == nowCal.get(Calendar.DAY_OF_YEAR)
-    val pattern = if (sameDay) "HH:mm" else "dd.MM HH:mm"
-    return SimpleDateFormat(pattern, Locale.getDefault()).format(Date(ts))
+private val shortTimeFormat = ThreadLocal.withInitial { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+private val dateTimeFormat = ThreadLocal.withInitial { SimpleDateFormat("dd.MM HH:mm", Locale.getDefault()) }
+
+private fun formatAndroidTimestamp(ts: Long, todayStartMillis: Long, tomorrowStartMillis: Long): String {
+    val fmt = if (ts in todayStartMillis until tomorrowStartMillis) {
+        shortTimeFormat.get()
+    } else {
+        dateTimeFormat.get()
+    }
+    return fmt?.format(Date(ts)) ?: ""
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -905,6 +1067,8 @@ fun ShoppingItemRow(
     showAddedBy: Boolean,
     showTimestamps: Boolean,
     categoryBackgroundsEnabled: Boolean,
+    todayStartMillis: Long,
+    tomorrowStartMillis: Long,
     onToggle: () -> Unit,
     onCancel: () -> Unit,
     onRestore: () -> Unit,
@@ -948,14 +1112,12 @@ fun ShoppingItemRow(
                 .fillMaxWidth()
                 .then(
                     if (iconVisual != null) {
-                        Modifier.drawBehind {
-                            drawTelegramCategoryBackground(
-                                visual = iconVisual,
-                                isDark = extended.isDark,
-                                isMuted = isMuted,
-                                mutedTarget = extended.cardCompletedSurface
-                            )
-                        }
+                        Modifier.telegramCategoryBackground(
+                            visual = iconVisual,
+                            isDark = extended.isDark,
+                            isMuted = isMuted,
+                            mutedTarget = extended.cardCompletedSurface
+                        )
                     } else {
                         Modifier
                     }
@@ -1072,7 +1234,11 @@ fun ShoppingItemRow(
                             if (item.createdAt > 0L) {
                                 add(
                                     Triple(
-                                        AppStrings.addedPrefix(lang) + formatAndroidTimestamp(item.createdAt),
+                                        AppStrings.addedPrefix(lang) + formatAndroidTimestamp(
+                                            item.createdAt,
+                                            todayStartMillis,
+                                            tomorrowStartMillis
+                                        ),
                                         extended.subtleText,
                                         FontWeight.Normal
                                     )
@@ -1080,12 +1246,20 @@ fun ShoppingItemRow(
                             }
                             if (item.completed && !item.cancelled && item.completedAt != null) {
                                 val boughtText = AppStrings.boughtPrefix(lang).trimStart('•', ' ') +
-                                    formatAndroidTimestamp(item.completedAt)
+                                    formatAndroidTimestamp(
+                                        item.completedAt,
+                                        todayStartMillis,
+                                        tomorrowStartMillis
+                                    )
                                 add(Triple(boughtText, extended.accentSuccess, FontWeight.Medium))
                             }
                             if (item.cancelled && item.cancelledAt != null) {
                                 val cancelledText = AppStrings.cancelledPrefix(lang).trimStart('•', ' ') +
-                                    formatAndroidTimestamp(item.cancelledAt)
+                                    formatAndroidTimestamp(
+                                        item.cancelledAt,
+                                        todayStartMillis,
+                                        tomorrowStartMillis
+                                    )
                                 add(Triple(cancelledText, extended.accentWarning, FontWeight.Medium))
                             }
                         }

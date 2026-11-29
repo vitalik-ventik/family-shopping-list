@@ -1,13 +1,20 @@
 package com.familyshopping.app.ui.theme
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -15,6 +22,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 enum class DoodlePatternGroup {
@@ -179,6 +187,45 @@ fun IconVisualConfig.borderColor(isDark: Boolean, isMuted: Boolean): Color {
         safeHsl(h2, saturation * 0.55f, 0.80f)
     }
     return if (isMuted) base.copy(alpha = 0.45f) else base
+}
+
+@Composable
+fun Modifier.telegramCategoryBackground(
+    visual: IconVisualConfig,
+    isDark: Boolean,
+    isMuted: Boolean,
+    mutedTarget: Color
+): Modifier {
+    val cachedModifier = remember(visual, isDark, isMuted, mutedTarget) {
+        Modifier.drawWithCache {
+            val w = size.width.roundToInt()
+            val h = size.height.roundToInt()
+            if (w < 1 || h < 1) {
+                onDrawBehind {}
+            } else {
+                val bitmap = ImageBitmap(w, h)
+                val canvas = Canvas(bitmap)
+                val drawScope = CanvasDrawScope()
+                drawScope.draw(
+                    density = this,
+                    layoutDirection = layoutDirection,
+                    canvas = canvas,
+                    size = Size(w.toFloat(), h.toFloat())
+                ) {
+                    drawTelegramCategoryBackground(
+                        visual = visual,
+                        isDark = isDark,
+                        isMuted = isMuted,
+                        mutedTarget = mutedTarget
+                    )
+                }
+                onDrawBehind {
+                    drawImage(bitmap)
+                }
+            }
+        }
+    }
+    return this.then(cachedModifier)
 }
 
 fun DrawScope.drawTelegramCategoryBackground(

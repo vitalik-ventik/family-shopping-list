@@ -22,16 +22,19 @@ import com.google.firebase.messaging.FirebaseMessaging
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Collections
 import java.util.Locale
+import java.util.concurrent.Executors
 
 class ShoppingRepository(private val context: Context) {
 
@@ -62,16 +65,27 @@ class ShoppingRepository(private val context: Context) {
     private val _syncError = MutableStateFlow<String?>(null)
     val syncError: StateFlow<String?> = _syncError.asStateFlow()
 
-    private val _recentItems = MutableStateFlow<List<RecentItem>>(prefs.getRecentItems())
+    private val _recentItems = MutableStateFlow<List<RecentItem>>(emptyList())
     val recentItems: StateFlow<List<RecentItem>> = _recentItems.asStateFlow()
 
     private val locallyCreatedIds = Collections.synchronizedSet(mutableSetOf<String>())
+    private val recentLock = Any()
     private var activeGroupKey: String = ""
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val workerDispatcher = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+    private val workerScope = CoroutineScope(SupervisorJob() + workerDispatcher)
 
     init {
-        if (prefs.getCachedCategories().isEmpty()) {
-            prefs.saveCachedCategories(_categories.value)
+        workerScope.launch {
+            val loadedRecent = prefs.getRecentItems()
+            synchronized(recentLock) {
+                if (_recentItems.value.isEmpty()) {
+                    _recentItems.value = loadedRecent
+                }
+            }
+            if (prefs.getCachedCategories().isEmpty()) {
+                prefs.saveCachedCategories(_categories.value)
+            }
         }
         if (!initializeFirestore()) {
             _items.value = defaultDemoItems()
@@ -284,16 +298,20 @@ class ShoppingRepository(private val context: Context) {
                     return@addSnapshotListener
                 }
                 if (snapshot == null) return@addSnapshotListener
+                val docs = snapshot.documents
+                val fromCache = snapshot.metadata.isFromCache
 
-                val fetched = snapshot.documents
-                    .mapNotNull { it.toShoppingItemSafe() }
-                    .sortedByDescending { it.createdAt }
+                workerScope.launch {
+                    val fetched = docs
+                        .mapNotNull { it.toShoppingItemSafe() }
+                        .sortedByDescending { it.createdAt }
 
-                _items.value = fetched
-                _isConnected.value = true
-                _syncError.value = null
-                mergeRecentFromItems(fetched)
-                handleNewItemsNotification(groupKey, fetched, fromCache = snapshot.metadata.isFromCache)
+                    _items.value = fetched
+                    _isConnected.value = true
+                    _syncError.value = null
+                    mergeRecentFromItems(fetched)
+                    handleNewItemsNotification(groupKey, fetched, fromCache = fromCache)
+                }
             }
 
         categoriesListener = groupRef.collection("categories")
@@ -302,13 +320,15 @@ class ShoppingRepository(private val context: Context) {
                     Log.e("ShoppingRepository", "Categories listen failed", error)
                     return@addSnapshotListener
                 }
-                val fetched = snapshot?.documents
-                    ?.mapNotNull { it.toCategorySafe() }
-                    ?.sortedBy { it.order }
-                    ?: emptyList()
-                if (fetched.isNotEmpty()) {
-                    _categories.value = fetched
-                    prefs.saveCachedCategories(fetched)
+                val docs = snapshot?.documents ?: return@addSnapshotListener
+                workerScope.launch {
+                    val fetched = docs
+                        .mapNotNull { it.toCategorySafe() }
+                        .sortedBy { it.order }
+                    if (fetched.isNotEmpty()) {
+                        _categories.value = fetched
+                        prefs.saveCachedCategories(fetched)
+                    }
                 }
             }
 
@@ -318,11 +338,12 @@ class ShoppingRepository(private val context: Context) {
                     Log.e("ShoppingRepository", "Templates listen failed", error)
                     return@addSnapshotListener
                 }
-                val fetched = snapshot?.documents
-                    ?.mapNotNull { it.toTemplateSafe() }
-                    ?: emptyList()
-                if (fetched.isNotEmpty()) {
-                    _templates.value = fetched
+                val docs = snapshot?.documents ?: return@addSnapshotListener
+                workerScope.launch {
+                    val fetched = docs.mapNotNull { it.toTemplateSafe() }
+                    if (fetched.isNotEmpty()) {
+                        _templates.value = fetched
+                    }
                 }
             }
     }
@@ -384,30 +405,33 @@ class ShoppingRepository(private val context: Context) {
             runCatching { firestore.enableNetwork().await() }
 
             val itemsSnap = groupRef.collection("items").get(Source.SERVER).await()
-            val fetchedItems = itemsSnap.documents
-                .mapNotNull { it.toShoppingItemSafe() }
-                .sortedByDescending { it.createdAt }
+            val catsSnap = runCatching { groupRef.collection("categories").get(Source.SERVER).await() }.getOrNull()
+            val tmplsSnap = runCatching { groupRef.collection("templates").get(Source.SERVER).await() }.getOrNull()
 
-            _items.value = fetchedItems
-            mergeRecentFromItems(fetchedItems)
-            handleNewItemsNotification(groupKey, fetchedItems, fromCache = false)
+            withContext(workerDispatcher) {
+                val fetchedItems = itemsSnap.documents
+                    .mapNotNull { it.toShoppingItemSafe() }
+                    .sortedByDescending { it.createdAt }
 
-            runCatching {
-                val catsSnap = groupRef.collection("categories").get(Source.SERVER).await()
-                val fetchedCats = catsSnap.documents
-                    .mapNotNull { it.toCategorySafe() }
-                    .sortedBy { it.order }
-                if (fetchedCats.isNotEmpty()) {
-                    _categories.value = fetchedCats
-                    prefs.saveCachedCategories(fetchedCats)
+                _items.value = fetchedItems
+                mergeRecentFromItems(fetchedItems)
+                handleNewItemsNotification(groupKey, fetchedItems, fromCache = false)
+
+                if (catsSnap != null) {
+                    val fetchedCats = catsSnap.documents
+                        .mapNotNull { it.toCategorySafe() }
+                        .sortedBy { it.order }
+                    if (fetchedCats.isNotEmpty()) {
+                        _categories.value = fetchedCats
+                        prefs.saveCachedCategories(fetchedCats)
+                    }
                 }
-            }
 
-            runCatching {
-                val tmplsSnap = groupRef.collection("templates").get(Source.SERVER).await()
-                val fetchedTmpls = tmplsSnap.documents.mapNotNull { it.toTemplateSafe() }
-                if (fetchedTmpls.isNotEmpty()) {
-                    _templates.value = fetchedTmpls
+                if (tmplsSnap != null) {
+                    val fetchedTmpls = tmplsSnap.documents.mapNotNull { it.toTemplateSafe() }
+                    if (fetchedTmpls.isNotEmpty()) {
+                        _templates.value = fetchedTmpls
+                    }
                 }
             }
 
@@ -462,8 +486,26 @@ class ShoppingRepository(private val context: Context) {
         }
     }
 
+    private fun recordRecentAsync(entry: RecentItem) {
+        val cleanTitle = entry.title.trim()
+        if (cleanTitle.isEmpty()) return
+        val key = cleanTitle.lowercase(Locale.getDefault())
+        val updated = synchronized(recentLock) {
+            val current = _recentItems.value
+            val next = (listOf(entry.copy(title = cleanTitle)) +
+                current.filter { it.title.trim().lowercase(Locale.getDefault()) != key })
+                .sortedByDescending { it.lastUsedAt }
+                .take(500)
+            _recentItems.value = next
+            next
+        }
+        workerScope.launch {
+            prefs.saveRecentItems(updated)
+        }
+    }
+
     suspend fun toggleItem(item: ShoppingItem) {
-        _recentItems.value = prefs.recordRecentItem(
+        recordRecentAsync(
             RecentItem(
                 title = item.title,
                 categoryId = item.categoryId,
@@ -472,22 +514,19 @@ class ShoppingRepository(private val context: Context) {
                 lastUsedAt = System.currentTimeMillis()
             )
         )
-        val firestore = firestoreInstance
         val newCompleted = !item.completed
         val newCompletedAt = if (newCompleted) System.currentTimeMillis() else null
-        if (firestore == null) {
-            _items.value = _items.value.map {
-                if (it.id == item.id) {
-                    it.copy(
-                        completed = newCompleted,
-                        completedAt = newCompletedAt,
-                        cancelled = false,
-                        cancelledAt = null
-                    )
-                } else it
-            }
-            return
+        _items.value = _items.value.map {
+            if (it.id == item.id) {
+                it.copy(
+                    completed = newCompleted,
+                    completedAt = newCompletedAt,
+                    cancelled = false,
+                    cancelledAt = null
+                )
+            } else it
         }
+        val firestore = firestoreInstance ?: return
         val groupId = normalizedGroupId(prefs.getFirebaseConfig())
         firestore.collection("family_groups")
             .document(groupId)
@@ -506,20 +545,17 @@ class ShoppingRepository(private val context: Context) {
 
     suspend fun cancelItem(item: ShoppingItem) {
         val now = System.currentTimeMillis()
-        val firestore = firestoreInstance
-        if (firestore == null) {
-            _items.value = _items.value.map {
-                if (it.id == item.id) {
-                    it.copy(
-                        cancelled = true,
-                        cancelledAt = now,
-                        completed = false,
-                        completedAt = null
-                    )
-                } else it
-            }
-            return
+        _items.value = _items.value.map {
+            if (it.id == item.id) {
+                it.copy(
+                    cancelled = true,
+                    cancelledAt = now,
+                    completed = false,
+                    completedAt = null
+                )
+            } else it
         }
+        val firestore = firestoreInstance ?: return
         val groupId = normalizedGroupId(prefs.getFirebaseConfig())
         firestore.collection("family_groups")
             .document(groupId)
@@ -537,15 +573,12 @@ class ShoppingRepository(private val context: Context) {
     }
 
     suspend fun restoreItem(item: ShoppingItem) {
-        val firestore = firestoreInstance
-        if (firestore == null) {
-            _items.value = _items.value.map {
-                if (it.id == item.id) {
-                    it.copy(cancelled = false, cancelledAt = null)
-                } else it
-            }
-            return
+        _items.value = _items.value.map {
+            if (it.id == item.id) {
+                it.copy(cancelled = false, cancelledAt = null)
+            } else it
         }
+        val firestore = firestoreInstance ?: return
         val groupId = normalizedGroupId(prefs.getFirebaseConfig())
         firestore.collection("family_groups")
             .document(groupId)
@@ -561,7 +594,7 @@ class ShoppingRepository(private val context: Context) {
     }
 
     suspend fun addItem(item: ShoppingItem) {
-        _recentItems.value = prefs.recordRecentItem(
+        recordRecentAsync(
             RecentItem(
                 title = item.title,
                 categoryId = item.categoryId,
@@ -570,14 +603,14 @@ class ShoppingRepository(private val context: Context) {
             )
         )
         locallyCreatedIds.add(item.id)
+        _items.value = listOf(item) + _items.value
         if (activeGroupKey.isNotBlank()) {
-            prefs.addKnownItemIds(activeGroupKey, listOf(item.id))
+            val groupKeyCopy = activeGroupKey
+            workerScope.launch {
+                prefs.addKnownItemIds(groupKeyCopy, listOf(item.id))
+            }
         }
-        val firestore = firestoreInstance
-        if (firestore == null) {
-            _items.value = listOf(item) + _items.value
-            return
-        }
+        val firestore = firestoreInstance ?: return
         val config = prefs.getFirebaseConfig()
         val groupId = normalizedGroupId(config)
         firestore.collection("family_groups")
@@ -634,61 +667,62 @@ class ShoppingRepository(private val context: Context) {
     }
 
     private fun mergeRecentFromItems(items: List<ShoppingItem>) {
-        val byKey = linkedMapOf<String, RecentItem>()
-        _recentItems.value.forEach { existing ->
-            val key = existing.title.trim().lowercase(Locale.getDefault())
-            if (key.isNotEmpty()) {
-                val prev = byKey[key]
-                if (prev == null || existing.lastUsedAt > prev.lastUsedAt) {
-                    byKey[key] = existing.copy(title = existing.title.trim())
+        var toPersist: List<RecentItem>? = null
+        synchronized(recentLock) {
+            val byKey = linkedMapOf<String, RecentItem>()
+            _recentItems.value.forEach { existing ->
+                val key = existing.title.trim().lowercase(Locale.getDefault())
+                if (key.isNotEmpty()) {
+                    val prev = byKey[key]
+                    if (prev == null || existing.lastUsedAt > prev.lastUsedAt) {
+                        byKey[key] = existing.copy(title = existing.title.trim())
+                    }
                 }
             }
-        }
 
-        var changed = false
-        items.forEach { item ->
-            val cleanTitle = item.title.trim()
-            val key = cleanTitle.lowercase(Locale.getDefault())
-            if (key.isNotEmpty()) {
-                val usedAt = maxOf(item.completedAt ?: 0L, item.createdAt)
-                val existing = byKey[key]
-                if (existing == null) {
-                    byKey[key] = RecentItem(
-                        title = cleanTitle,
-                        categoryId = item.categoryId,
-                        quantity = item.quantity,
-                        unit = item.unit,
-                        lastUsedAt = usedAt
-                    )
-                    changed = true
-                } else if (usedAt > existing.lastUsedAt) {
-                    byKey[key] = existing.copy(
-                        title = cleanTitle,
-                        categoryId = item.categoryId.ifBlank { existing.categoryId },
-                        quantity = item.quantity.coerceAtLeast(1),
-                        unit = item.unit.ifBlank { existing.unit },
-                        lastUsedAt = usedAt
-                    )
-                    changed = true
+            var changed = false
+            items.forEach { item ->
+                val cleanTitle = item.title.trim()
+                val key = cleanTitle.lowercase(Locale.getDefault())
+                if (key.isNotEmpty()) {
+                    val usedAt = maxOf(item.completedAt ?: 0L, item.createdAt)
+                    val existing = byKey[key]
+                    if (existing == null) {
+                        byKey[key] = RecentItem(
+                            title = cleanTitle,
+                            categoryId = item.categoryId,
+                            quantity = item.quantity,
+                            unit = item.unit,
+                            lastUsedAt = usedAt
+                        )
+                        changed = true
+                    } else if (usedAt > existing.lastUsedAt) {
+                        byKey[key] = existing.copy(
+                            title = cleanTitle,
+                            categoryId = item.categoryId.ifBlank { existing.categoryId },
+                            quantity = item.quantity.coerceAtLeast(1),
+                            unit = item.unit.ifBlank { existing.unit },
+                            lastUsedAt = usedAt
+                        )
+                        changed = true
+                    }
                 }
             }
-        }
 
-        if (changed) {
-            val merged = byKey.values
-                .sortedByDescending { it.lastUsedAt }
-                .take(500)
-            prefs.saveRecentItems(merged)
-            _recentItems.value = merged
+            if (changed) {
+                val merged = byKey.values
+                    .sortedByDescending { it.lastUsedAt }
+                    .take(500)
+                _recentItems.value = merged
+                toPersist = merged
+            }
         }
+        toPersist?.let { prefs.saveRecentItems(it) }
     }
 
     suspend fun deleteItem(itemId: String) {
-        val firestore = firestoreInstance
-        if (firestore == null) {
-            _items.value = _items.value.filterNot { it.id == itemId }
-            return
-        }
+        _items.value = _items.value.filterNot { it.id == itemId }
+        val firestore = firestoreInstance ?: return
         val groupId = normalizedGroupId(prefs.getFirebaseConfig())
         firestore.collection("family_groups")
             .document(groupId)
@@ -699,11 +733,8 @@ class ShoppingRepository(private val context: Context) {
     }
 
     suspend fun clearCompletedItems() {
-        val firestore = firestoreInstance
-        if (firestore == null) {
-            _items.value = _items.value.filterNot { it.completed && !it.cancelled }
-            return
-        }
+        _items.value = _items.value.filterNot { it.completed && !it.cancelled }
+        val firestore = firestoreInstance ?: return
         val groupId = normalizedGroupId(prefs.getFirebaseConfig())
         val completed = firestore.collection("family_groups")
             .document(groupId)
@@ -720,11 +751,8 @@ class ShoppingRepository(private val context: Context) {
     }
 
     suspend fun clearCancelledItems() {
-        val firestore = firestoreInstance
-        if (firestore == null) {
-            _items.value = _items.value.filterNot { it.cancelled }
-            return
-        }
+        _items.value = _items.value.filterNot { it.cancelled }
+        val firestore = firestoreInstance ?: return
         val groupId = normalizedGroupId(prefs.getFirebaseConfig())
         val cancelled = firestore.collection("family_groups")
             .document(groupId)
@@ -753,7 +781,7 @@ class ShoppingRepository(private val context: Context) {
         )
         val updated = _categories.value + newCat
         _categories.value = updated
-        prefs.saveCachedCategories(updated)
+        workerScope.launch { prefs.saveCachedCategories(updated) }
 
         val firestore = firestoreInstance ?: return
         val groupId = normalizedGroupId(prefs.getFirebaseConfig())
@@ -788,7 +816,7 @@ class ShoppingRepository(private val context: Context) {
         )
         val updatedList = _categories.value.map { if (it.id == categoryId) updatedCat else it }
         _categories.value = updatedList
-        prefs.saveCachedCategories(updatedList)
+        workerScope.launch { prefs.saveCachedCategories(updatedList) }
 
         val firestore = firestoreInstance ?: return
         val groupId = normalizedGroupId(prefs.getFirebaseConfig())
@@ -812,7 +840,7 @@ class ShoppingRepository(private val context: Context) {
     suspend fun deleteCategory(categoryId: String) {
         val updatedList = _categories.value.filterNot { it.id == categoryId }
         _categories.value = updatedList
-        prefs.saveCachedCategories(updatedList)
+        workerScope.launch { prefs.saveCachedCategories(updatedList) }
 
         val firestore = firestoreInstance ?: return
         val groupId = normalizedGroupId(prefs.getFirebaseConfig())
@@ -844,25 +872,41 @@ class ShoppingRepository(private val context: Context) {
 
         newItems.forEach { ni ->
             locallyCreatedIds.add(ni.id)
-            _recentItems.value = prefs.recordRecentItem(
-                RecentItem(
-                    title = ni.title,
-                    categoryId = ni.categoryId,
-                    quantity = ni.quantity,
-                    unit = ni.unit,
-                    lastUsedAt = ni.createdAt
-                )
-            )
         }
-        if (activeGroupKey.isNotBlank()) {
-            prefs.addKnownItemIds(activeGroupKey, newItems.map { it.id })
+        val persistedRecent = synchronized(recentLock) {
+            val byKey = linkedMapOf<String, RecentItem>()
+            _recentItems.value.forEach { existing ->
+                val key = existing.title.trim().lowercase(Locale.getDefault())
+                if (key.isNotEmpty()) byKey[key] = existing
+            }
+            newItems.forEach { ni ->
+                val cleanTitle = ni.title.trim()
+                val key = cleanTitle.lowercase(Locale.getDefault())
+                if (key.isNotEmpty()) {
+                    byKey[key] = RecentItem(
+                        title = cleanTitle,
+                        categoryId = ni.categoryId,
+                        quantity = ni.quantity,
+                        unit = ni.unit,
+                        lastUsedAt = ni.createdAt
+                    )
+                }
+            }
+            val next = byKey.values.sortedByDescending { it.lastUsedAt }.take(500)
+            _recentItems.value = next
+            next
+        }
+        val newIds = newItems.map { it.id }
+        val groupKeyCopy = activeGroupKey
+        workerScope.launch {
+            prefs.saveRecentItems(persistedRecent)
+            if (groupKeyCopy.isNotBlank()) {
+                prefs.addKnownItemIds(groupKeyCopy, newIds)
+            }
         }
 
-        val firestore = firestoreInstance
-        if (firestore == null) {
-            _items.value = if (mergeMode) newItems + _items.value else newItems
-            return
-        }
+        _items.value = if (mergeMode) newItems + _items.value else newItems
+        val firestore = firestoreInstance ?: return
 
         val groupId = normalizedGroupId(prefs.getFirebaseConfig())
         val batch = firestore.batch()
