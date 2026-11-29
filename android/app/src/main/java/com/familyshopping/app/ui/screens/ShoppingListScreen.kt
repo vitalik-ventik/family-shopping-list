@@ -8,8 +8,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -86,10 +84,13 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.text.SimpleDateFormat
@@ -156,6 +157,8 @@ fun ShoppingListScreen(
     var pendingConfirmAction by remember { mutableStateOf<PendingConfirmAction?>(null) }
     var weeksLoaded by remember { mutableIntStateOf(0) }
     var showAllHistory by remember { mutableStateOf(false) }
+    val onRequestCancel = remember { { item: ShoppingItem -> pendingConfirmAction = PendingConfirmAction.CancelItem(item) } }
+    val onRequestDelete = remember { { item: ShoppingItem -> pendingConfirmAction = PendingConfirmAction.DeleteItem(item) } }
 
     val (pendingCount, urgentCount, completedCount, cancelledCount) = remember(items) {
         var pending = 0
@@ -680,7 +683,7 @@ fun ShoppingListScreen(
                     } else if (sortByCategory) {
                         groupedByCategory.forEach { (catId, catItems) ->
                             val headerTitle = categoryLabelMap[catId] ?: catId
-                            item(key = "cat_header_$catId") {
+                            item(key = "cat_header_$catId", contentType = "cat_header") {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -701,7 +704,11 @@ fun ShoppingListScreen(
                                     )
                                 }
                             }
-                            items(catItems, key = { it.id }) { item ->
+                            items(
+                                items = catItems,
+                                key = { it.id },
+                                contentType = { "shopping_item" }
+                            ) { item ->
                                 val cat = categoryMap[item.categoryId]
                                 ShoppingItemRow(
                                     item = item,
@@ -713,16 +720,16 @@ fun ShoppingListScreen(
                                     categoryBackgroundsEnabled = categoryBackgroundsEnabled,
                                     todayStartMillis = todayStart,
                                     tomorrowStartMillis = tomorrowStart,
-                                    onToggle = { onToggleItem(item) },
-                                    onCancel = { pendingConfirmAction = PendingConfirmAction.CancelItem(item) },
-                                    onRestore = { onRestoreItem(item) },
-                                    onDelete = { pendingConfirmAction = PendingConfirmAction.DeleteItem(item) }
+                                    onToggle = onToggleItem,
+                                    onCancel = onRequestCancel,
+                                    onRestore = onRestoreItem,
+                                    onDelete = onRequestDelete
                                 )
                             }
                         }
                     } else if (isDatePaginatedSection) {
                         groupedByDay.forEach { (dayStartMillis, dayLabel, dayItems) ->
-                            item(key = "day_header_$dayStartMillis") {
+                            item(key = "day_header_$dayStartMillis", contentType = "day_header") {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -743,7 +750,11 @@ fun ShoppingListScreen(
                                     )
                                 }
                             }
-                            items(dayItems, key = { it.id }) { item ->
+                            items(
+                                items = dayItems,
+                                key = { it.id },
+                                contentType = { "shopping_item" }
+                            ) { item ->
                                 val cat = categoryMap[item.categoryId]
                                 ShoppingItemRow(
                                     item = item,
@@ -755,15 +766,19 @@ fun ShoppingListScreen(
                                     categoryBackgroundsEnabled = categoryBackgroundsEnabled,
                                     todayStartMillis = todayStart,
                                     tomorrowStartMillis = tomorrowStart,
-                                    onToggle = { onToggleItem(item) },
-                                    onCancel = { pendingConfirmAction = PendingConfirmAction.CancelItem(item) },
-                                    onRestore = { onRestoreItem(item) },
-                                    onDelete = { pendingConfirmAction = PendingConfirmAction.DeleteItem(item) }
+                                    onToggle = onToggleItem,
+                                    onCancel = onRequestCancel,
+                                    onRestore = onRestoreItem,
+                                    onDelete = onRequestDelete
                                 )
                             }
                         }
                     } else {
-                        items(displayedItems, key = { it.id }) { item ->
+                        items(
+                            items = displayedItems,
+                            key = { it.id },
+                            contentType = { "shopping_item" }
+                        ) { item ->
                             val cat = categoryMap[item.categoryId]
                             ShoppingItemRow(
                                 item = item,
@@ -775,10 +790,10 @@ fun ShoppingListScreen(
                                 categoryBackgroundsEnabled = categoryBackgroundsEnabled,
                                 todayStartMillis = todayStart,
                                 tomorrowStartMillis = tomorrowStart,
-                                onToggle = { onToggleItem(item) },
-                                onCancel = { pendingConfirmAction = PendingConfirmAction.CancelItem(item) },
-                                onRestore = { onRestoreItem(item) },
-                                onDelete = { pendingConfirmAction = PendingConfirmAction.DeleteItem(item) }
+                                onToggle = onToggleItem,
+                                onCancel = onRequestCancel,
+                                onRestore = onRestoreItem,
+                                onDelete = onRequestDelete
                             )
                         }
                     }
@@ -1078,7 +1093,12 @@ private fun formatAndroidTimestamp(ts: Long, todayStartMillis: Long, tomorrowSta
     return fmt?.format(Date(ts)) ?: ""
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+private val ItemCardShape = RoundedCornerShape(10.dp)
+private val CheckboxShape = RoundedCornerShape(7.dp)
+private val CheckboxHitShape = RoundedCornerShape(10.dp)
+private val UrgentBadgeShape = RoundedCornerShape(6.dp)
+private val NoteBadgeShape = RoundedCornerShape(4.dp)
+
 @Composable
 fun ShoppingItemRow(
     item: ShoppingItem,
@@ -1090,14 +1110,13 @@ fun ShoppingItemRow(
     categoryBackgroundsEnabled: Boolean,
     todayStartMillis: Long,
     tomorrowStartMillis: Long,
-    onToggle: () -> Unit,
-    onCancel: () -> Unit,
-    onRestore: () -> Unit,
-    onDelete: () -> Unit
+    onToggle: (ShoppingItem) -> Unit,
+    onCancel: (ShoppingItem) -> Unit,
+    onRestore: (ShoppingItem) -> Unit,
+    onDelete: (ShoppingItem) -> Unit
 ) {
     val extended = LocalAppExtendedColors.current
     val isMuted = item.completed || item.cancelled
-    val cardShape = RoundedCornerShape(10.dp)
     val iconVisual = remember(categoryIcon, item.categoryId, categoryBackgroundsEnabled) {
         if (categoryBackgroundsEnabled) {
             resolveIconVisual(categoryIcon, item.categoryId)
@@ -1107,23 +1126,22 @@ fun ShoppingItemRow(
     }
     val borderColor = iconVisual?.borderColor(isDark = extended.isDark, isMuted = isMuted)
         ?: extended.cardBorder
+    val containerColor = if (iconVisual != null) {
+        Color.Transparent
+    } else if (isMuted) {
+        extended.cardCompletedSurface
+    } else {
+        extended.cardSurface
+    }
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(cardShape)
-            .clickable { if (item.cancelled) onRestore() else onToggle() },
-        shape = cardShape,
+            .clip(ItemCardShape)
+            .clickable { if (item.cancelled) onRestore(item) else onToggle(item) },
+        shape = ItemCardShape,
         border = BorderStroke(1.dp, borderColor),
-        colors = CardDefaults.cardColors(
-            containerColor = if (iconVisual != null) {
-                Color.Transparent
-            } else if (isMuted) {
-                extended.cardCompletedSurface
-            } else {
-                extended.cardSurface
-            }
-        ),
+        colors = CardDefaults.cardColors(containerColor = containerColor),
         elevation = CardDefaults.cardElevation(
             defaultElevation = if (isMuted || extended.isDark) 0.dp else 1.dp
         )
@@ -1154,7 +1172,7 @@ fun ShoppingItemRow(
                     contentAlignment = Alignment.Center
                 ) {
                     if (item.cancelled) {
-                        IconButton(onClick = onRestore, modifier = Modifier.size(44.dp)) {
+                        IconButton(onClick = { onRestore(item) }, modifier = Modifier.size(44.dp)) {
                             Icon(
                                 Icons.Default.Refresh,
                                 contentDescription = "Restore",
@@ -1163,7 +1181,6 @@ fun ShoppingItemRow(
                             )
                         }
                     } else {
-                        val checkboxShape = RoundedCornerShape(7.dp)
                         val checkboxBg = when {
                             extended.isDark && item.completed -> Color(0xFF193026)
                             extended.isDark -> Color(0xFF2E323D)
@@ -1177,16 +1194,16 @@ fun ShoppingItemRow(
                         Box(
                             modifier = Modifier
                                 .size(44.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable { onToggle() },
+                                .clip(CheckboxHitShape)
+                                .clickable { onToggle(item) },
                             contentAlignment = Alignment.Center
                         ) {
                             Box(
                                 modifier = Modifier
                                     .size(24.dp)
-                                    .clip(checkboxShape)
+                                    .clip(CheckboxShape)
                                     .background(checkboxBg)
-                                    .border(1.75.dp, checkboxBorder, checkboxShape),
+                                    .border(1.75.dp, checkboxBorder, CheckboxShape),
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (item.completed) {
@@ -1224,90 +1241,110 @@ fun ShoppingItemRow(
                             modifier = Modifier.weight(1f, fill = false)
                         )
                         if (item.urgent && !isMuted) {
-                            Surface(
-                                color = extended.urgentBadgeBg,
-                                border = BorderStroke(1.dp, extended.urgentBadgeText),
-                                shape = RoundedCornerShape(6.dp)
+                            Box(
+                                modifier = Modifier
+                                    .background(extended.urgentBadgeBg, UrgentBadgeShape)
+                                    .border(1.dp, extended.urgentBadgeText, UrgentBadgeShape)
+                                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                                contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.LocalFireDepartment,
                                     contentDescription = "Urgent",
                                     tint = extended.urgentBadgeText,
-                                    modifier = Modifier
-                                        .padding(horizontal = 4.dp, vertical = 2.dp)
-                                        .size(13.dp)
+                                    modifier = Modifier.size(13.dp)
                                 )
                             }
                         }
                     }
 
-                    val metaParts = buildList {
-                        if (categoryLabel.isNotBlank()) {
-                            add(Triple(categoryLabel, extended.subtleText, FontWeight.Normal))
-                        }
-                        if (item.quantity > 0 || item.unit.isNotBlank()) {
-                            add(Triple("${item.quantity} ${item.unit}".trim(), extended.subtleText, FontWeight.Normal))
-                        }
-                        if (showAddedBy && !item.addedBy.isNullOrBlank()) {
-                            add(Triple("👤 ${item.addedBy.trim()}", extended.subtleText, FontWeight.Normal))
-                        }
-                        if (showTimestamps) {
-                            if (item.createdAt > 0L) {
-                                add(
-                                    Triple(
+                    val metaText = remember(
+                        item.categoryId,
+                        item.quantity,
+                        item.unit,
+                        item.addedBy,
+                        item.createdAt,
+                        item.completed,
+                        item.cancelled,
+                        item.completedAt,
+                        item.cancelledAt,
+                        lang,
+                        categoryLabel,
+                        showAddedBy,
+                        showTimestamps,
+                        todayStartMillis,
+                        tomorrowStartMillis,
+                        extended.subtleText,
+                        extended.accentSuccess,
+                        extended.accentWarning
+                    ) {
+                        val sepColor = extended.subtleText.copy(alpha = 0.65f)
+                        buildAnnotatedString {
+                            var hasPart = false
+                            fun appendPart(text: String, color: Color, weight: FontWeight = FontWeight.Normal) {
+                                if (hasPart) {
+                                    withStyle(SpanStyle(color = sepColor)) {
+                                        append(" • ")
+                                    }
+                                }
+                                withStyle(SpanStyle(color = color, fontWeight = weight)) {
+                                    append(text)
+                                }
+                                hasPart = true
+                            }
+
+                            if (categoryLabel.isNotBlank()) {
+                                appendPart(categoryLabel, extended.subtleText)
+                            }
+                            if (item.quantity > 0 || item.unit.isNotBlank()) {
+                                appendPart("${item.quantity} ${item.unit}".trim(), extended.subtleText)
+                            }
+                            if (showAddedBy && !item.addedBy.isNullOrBlank()) {
+                                appendPart("👤 ${item.addedBy.trim()}", extended.subtleText)
+                            }
+                            if (showTimestamps) {
+                                if (item.createdAt > 0L) {
+                                    appendPart(
                                         AppStrings.addedPrefix(lang) + formatAndroidTimestamp(
                                             item.createdAt,
                                             todayStartMillis,
                                             tomorrowStartMillis
                                         ),
-                                        extended.subtleText,
-                                        FontWeight.Normal
+                                        extended.subtleText
                                     )
-                                )
-                            }
-                            if (item.completed && !item.cancelled && item.completedAt != null) {
-                                val boughtText = AppStrings.boughtPrefix(lang).trimStart('•', ' ') +
-                                    formatAndroidTimestamp(
-                                        item.completedAt,
-                                        todayStartMillis,
-                                        tomorrowStartMillis
+                                }
+                                if (item.completed && !item.cancelled && item.completedAt != null) {
+                                    appendPart(
+                                        AppStrings.boughtPrefix(lang).trimStart('•', ' ') + formatAndroidTimestamp(
+                                            item.completedAt,
+                                            todayStartMillis,
+                                            tomorrowStartMillis
+                                        ),
+                                        extended.accentSuccess,
+                                        FontWeight.Medium
                                     )
-                                add(Triple(boughtText, extended.accentSuccess, FontWeight.Medium))
-                            }
-                            if (item.cancelled && item.cancelledAt != null) {
-                                val cancelledText = AppStrings.cancelledPrefix(lang).trimStart('•', ' ') +
-                                    formatAndroidTimestamp(
-                                        item.cancelledAt,
-                                        todayStartMillis,
-                                        tomorrowStartMillis
+                                }
+                                if (item.cancelled && item.cancelledAt != null) {
+                                    appendPart(
+                                        AppStrings.cancelledPrefix(lang).trimStart('•', ' ') + formatAndroidTimestamp(
+                                            item.cancelledAt,
+                                            todayStartMillis,
+                                            tomorrowStartMillis
+                                        ),
+                                        extended.accentWarning,
+                                        FontWeight.Medium
                                     )
-                                add(Triple(cancelledText, extended.accentWarning, FontWeight.Medium))
+                                }
                             }
                         }
                     }
 
-                    if (metaParts.isNotEmpty()) {
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            metaParts.forEachIndexed { index, (text, color, weight) ->
-                                if (index > 0) {
-                                    Text(
-                                        text = "•",
-                                        fontSize = 11.sp,
-                                        color = extended.subtleText.copy(alpha = 0.65f)
-                                    )
-                                }
-                                Text(
-                                    text = text,
-                                    fontSize = 11.sp,
-                                    color = color,
-                                    fontWeight = weight
-                                )
-                            }
-                        }
+                    if (metaText.isNotEmpty()) {
+                        Text(
+                            text = metaText,
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp
+                        )
                     }
                 }
 
@@ -1316,7 +1353,7 @@ fun ShoppingItemRow(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (!item.cancelled) {
-                        IconButton(onClick = onCancel, modifier = Modifier.size(34.dp)) {
+                        IconButton(onClick = { onCancel(item) }, modifier = Modifier.size(34.dp)) {
                             Icon(
                                 Icons.Default.Block,
                                 contentDescription = "Cancel",
@@ -1325,7 +1362,7 @@ fun ShoppingItemRow(
                             )
                         }
                     }
-                    IconButton(onClick = onDelete, modifier = Modifier.size(34.dp)) {
+                    IconButton(onClick = { onDelete(item) }, modifier = Modifier.size(34.dp)) {
                         Icon(
                             Icons.Outlined.Delete,
                             contentDescription = "Delete",
@@ -1360,23 +1397,19 @@ fun ShoppingItemRow(
                     verticalAlignment = Alignment.Top,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Surface(
-                        color = noteBadgeBg,
-                        border = BorderStroke(1.dp, noteBadgeBorder),
-                        shape = RoundedCornerShape(4.dp),
-                        modifier = Modifier.size(16.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(16.dp)
+                            .background(noteBadgeBg, NoteBadgeShape)
+                            .border(1.dp, noteBadgeBorder, NoteBadgeShape),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.StickyNote2,
-                                contentDescription = AppStrings.noteLabel(lang),
-                                tint = noteIconTint,
-                                modifier = Modifier.size(11.dp)
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Filled.StickyNote2,
+                            contentDescription = AppStrings.noteLabel(lang),
+                            tint = noteIconTint,
+                            modifier = Modifier.size(11.dp)
+                        )
                     }
                     Text(
                         text = noteText,

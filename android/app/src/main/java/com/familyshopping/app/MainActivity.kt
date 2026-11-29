@@ -146,7 +146,7 @@ class MainActivity : ComponentActivity() {
                                 appLanguage = newLang
                             },
                             onToggleItem = { item ->
-                                if (!item.completed && !item.cancelled) {
+                                if (!item.cancelled) {
                                     SoundEffectPlayer.playBoughtSound(this@MainActivity)
                                 }
                                 scope.launch { repository.toggleItem(item) }

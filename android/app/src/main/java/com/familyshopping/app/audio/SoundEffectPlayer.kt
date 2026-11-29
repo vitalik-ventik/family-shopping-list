@@ -7,7 +7,7 @@ import android.media.SoundPool
 import com.familyshopping.app.R
 
 object SoundEffectPlayer {
-    private const val BOUGHT_SOUND_VOLUME = 0.675f
+    private const val BOUGHT_SOUND_VOLUME = 0.5f
 
     @Volatile
     private var soundPool: SoundPool? = null
