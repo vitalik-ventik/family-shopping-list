@@ -78,7 +78,8 @@ class ShoppingFcmService : FirebaseMessagingService() {
         if (!prefs.getNotificationsEnabled()) return
 
         val data = remoteMessage.data
-        if (data["type"] != "new_item") return
+        val msgType = data["type"]
+        if (msgType != "new_item" && msgType != "new_items_batch") return
 
         val config = prefs.getFirebaseConfig()
         val configuredGroup = config.groupId.trim().ifBlank { "my-family" }
@@ -87,14 +88,58 @@ class ShoppingFcmService : FirebaseMessagingService() {
             return
         }
 
+        val groupKey = if (config.projectId.isNotBlank()) "${config.projectId.trim()}_$configuredGroup" else ""
+        val knownIds = if (groupKey.isNotEmpty()) prefs.getKnownItemIds(groupKey) else emptySet()
+
+        if (msgType == "new_items_batch") {
+            val rawJson = data["itemsJson"]?.trim().orEmpty()
+            if (rawJson.isEmpty()) return
+            val batchItems = mutableListOf<ShoppingItem>()
+            val newIds = mutableListOf<String>()
+            try {
+                val array = org.json.JSONArray(rawJson)
+                for (i in 0 until array.length()) {
+                    val obj = array.optJSONObject(i) ?: continue
+                    val title = obj.optString("title", "").trim()
+                    if (title.isEmpty()) continue
+                    val id = obj.optString("id", "").trim()
+                    if (id.isNotEmpty()) {
+                        if (id in knownIds) continue
+                        newIds.add(id)
+                    }
+                    batchItems.add(
+                        ShoppingItem(
+                            id = id.ifEmpty { "fcm_${System.currentTimeMillis()}_$i" },
+                            title = title,
+                            categoryId = obj.optString("categoryId", "").trim(),
+                            quantity = obj.optInt("quantity", 1).coerceAtLeast(1),
+                            unit = obj.optString("unit", "pcs").ifBlank { "pcs" },
+                            note = obj.optString("note", "").trim().takeIf { it.isNotEmpty() },
+                            urgent = obj.optBoolean("urgent", false),
+                            addedBy = null
+                        )
+                    )
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to parse batch FCM payload", e)
+                return
+            }
+
+            if (groupKey.isNotEmpty() && newIds.isNotEmpty()) {
+                prefs.addKnownItemIds(groupKey, newIds)
+            }
+            if (batchItems.isNotEmpty()) {
+                ShoppingNotifier.showNewItemsNotification(applicationContext, batchItems)
+            }
+            return
+        }
+
         val itemTitle = data["itemTitle"]?.trim().orEmpty()
         if (itemTitle.isEmpty()) return
 
         val itemId = data["itemId"]?.trim().orEmpty()
-        val groupKey = if (config.projectId.isNotBlank()) "${config.projectId.trim()}_$configuredGroup" else ""
 
         if (itemId.isNotEmpty() && groupKey.isNotEmpty()) {
-            val knownIds = prefs.getKnownItemIds(groupKey)
             if (itemId in knownIds) {
                 return
             }

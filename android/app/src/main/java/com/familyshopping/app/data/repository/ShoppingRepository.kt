@@ -347,10 +347,11 @@ class ShoppingRepository(private val context: Context) {
                     Log.e("ShoppingRepository", "Templates listen failed", error)
                     return@addSnapshotListener
                 }
-                val docs = snapshot?.documents ?: return@addSnapshotListener
+                val snap = snapshot ?: return@addSnapshotListener
+                val docs = snap.documents
                 workerScope.launch {
                     val fetched = docs.mapNotNull { it.toTemplateSafe() }
-                    if (fetched.isNotEmpty()) {
+                    if (fetched.isNotEmpty() || !snap.metadata.isFromCache) {
                         _templates.value = fetched
                     }
                 }
@@ -565,6 +566,15 @@ class ShoppingRepository(private val context: Context) {
 
     suspend fun cancelItem(item: ShoppingItem) {
         val now = System.currentTimeMillis()
+        recordRecentAsync(
+            RecentItem(
+                title = item.title,
+                categoryId = item.categoryId,
+                quantity = item.quantity,
+                unit = item.unit,
+                lastUsedAt = now
+            )
+        )
         val nextItems = _items.value.map {
             if (it.id == item.id) {
                 it.copy(
@@ -595,6 +605,15 @@ class ShoppingRepository(private val context: Context) {
     }
 
     suspend fun restoreItem(item: ShoppingItem) {
+        recordRecentAsync(
+            RecentItem(
+                title = item.title,
+                categoryId = item.categoryId,
+                quantity = item.quantity,
+                unit = item.unit,
+                lastUsedAt = System.currentTimeMillis()
+            )
+        )
         val nextItems = _items.value.map {
             if (it.id == item.id) {
                 it.copy(cancelled = false, cancelledAt = null)
@@ -711,7 +730,7 @@ class ShoppingRepository(private val context: Context) {
                 val cleanTitle = item.title.trim()
                 val key = cleanTitle.lowercase(Locale.getDefault())
                 if (key.isNotEmpty()) {
-                    val usedAt = maxOf(item.completedAt ?: 0L, item.createdAt)
+                    val usedAt = maxOf(item.completedAt ?: 0L, item.cancelledAt ?: 0L, item.createdAt)
                     val existing = byKey[key]
                     if (existing == null) {
                         byKey[key] = RecentItem(

@@ -20,8 +20,10 @@ import {
   History,
   Ban,
   RotateCcw,
+  ListPlus,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
+import { BatchAddModal } from './BatchAddModal';
 
 interface ShoppingListViewProps {
   items: ShoppingItem[];
@@ -85,8 +87,9 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Edit Item State
+  // Edit & Batch Add Modal State
   const [editingItem, setEditingItem] = useState<ShoppingItem | null>(null);
+  const [isBatchAddOpen, setIsBatchAddOpen] = useState(false);
 
   const categoryMap = useMemo(() => {
     const map = new Map<string, Category>();
@@ -374,7 +377,16 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-3 text-xs">
+        <div className="flex items-center gap-2 sm:gap-3 text-xs flex-wrap">
+          <button
+            type="button"
+            onClick={() => setIsBatchAddOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-medium transition-colors whitespace-nowrap"
+          >
+            <ListPlus className="w-3.5 h-3.5" />
+            <span>{t.batchAddBtn}</span>
+          </button>
+
           <button
             type="button"
             onClick={onOpenWeekendMaster}
@@ -935,6 +947,15 @@ export const ShoppingListView: React.FC<ShoppingListViewProps> = ({
           }}
         />
       )}
+
+      {/* Batch Add Modal */}
+      <BatchAddModal
+        isOpen={isBatchAddOpen}
+        onClose={() => setIsBatchAddOpen(false)}
+        items={items}
+        categories={categories}
+        recentItems={recentItems}
+      />
     </div>
   );
 };

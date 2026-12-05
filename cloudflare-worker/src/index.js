@@ -247,11 +247,12 @@ export default {
     }
 
     const groupId = String(body.groupId || '').trim();
+    const rawItems = Array.isArray(body.items) ? body.items : null;
     const itemTitle = String(body.itemTitle || '').trim();
     const requestedProjectId = String(body.projectId || '').trim();
 
-    if (!groupId || !itemTitle) {
-      return jsonResponse({ ok: false, error: 'groupId and itemTitle are required' }, 400);
+    if (!groupId || (!itemTitle && (!rawItems || rawItems.length === 0))) {
+      return jsonResponse({ ok: false, error: 'groupId and itemTitle or items are required' }, 400);
     }
 
     if (requestedProjectId && requestedProjectId !== serviceAccount.project_id) {
@@ -273,18 +274,72 @@ export default {
         });
       }
 
-      const payloadData = {
-        type: 'new_item',
-        groupId,
-        itemId: String(body.itemId || ''),
-        itemTitle,
-        categoryId: String(body.categoryId || ''),
-        note: String(body.note || ''),
-        quantity: String(body.quantity ?? 1),
-        unit: String(body.unit || 'pcs'),
-        urgent: body.urgent ? 'true' : 'false',
-        addedBy: String(body.addedBy || ''),
-      };
+      const normalizedBatch = rawItems
+        ? rawItems
+            .map((entry) => ({
+              id: String(entry?.itemId || entry?.id || '').trim(),
+              title: String(entry?.itemTitle || entry?.title || '').trim(),
+              categoryId: String(entry?.categoryId || '').trim(),
+              note: String(entry?.note || '').trim(),
+              quantity: Math.max(1, Number(entry?.quantity) || 1),
+              unit: String(entry?.unit || 'pcs').trim() || 'pcs',
+              urgent: Boolean(entry?.urgent),
+              addedBy: String(entry?.addedBy || '').trim(),
+            }))
+            .filter((entry) => entry.title.length > 0)
+        : [];
+
+      let payloadData;
+      if (normalizedBatch.length > 1) {
+        // Keep data payload safely inside FCM's 4KB data limit
+        const compactItems = [];
+        let serialized = '[]';
+        for (const item of normalizedBatch.slice(0, 25)) {
+          const candidate = {
+            id: item.id,
+            title: item.title.slice(0, 60),
+            categoryId: item.categoryId,
+            quantity: item.quantity,
+            unit: item.unit,
+            urgent: item.urgent,
+            note: item.note.slice(0, 40),
+          };
+          const nextArr = [...compactItems, candidate];
+          const nextJson = JSON.stringify(nextArr);
+          if (nextJson.length > 3200) break;
+          compactItems.push(candidate);
+          serialized = nextJson;
+        }
+        payloadData = {
+          type: 'new_items_batch',
+          groupId,
+          count: String(normalizedBatch.length),
+          itemsJson: serialized,
+        };
+      } else {
+        const single = normalizedBatch[0] || {
+          id: String(body.itemId || ''),
+          title: itemTitle,
+          categoryId: String(body.categoryId || ''),
+          note: String(body.note || ''),
+          quantity: Number(body.quantity ?? 1) || 1,
+          unit: String(body.unit || 'pcs'),
+          urgent: Boolean(body.urgent),
+          addedBy: String(body.addedBy || ''),
+        };
+        payloadData = {
+          type: 'new_item',
+          groupId,
+          itemId: single.id,
+          itemTitle: single.title,
+          categoryId: single.categoryId,
+          note: single.note,
+          quantity: String(single.quantity),
+          unit: single.unit,
+          urgent: single.urgent ? 'true' : 'false',
+          addedBy: single.addedBy,
+        };
+      }
 
       const results = await Promise.all(
         targetDevices.map(async (device) => {

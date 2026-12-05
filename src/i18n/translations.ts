@@ -180,6 +180,37 @@ export interface TranslationSchema {
   confirmCancelActionBtn: string;
   confirmDeleteActionBtn: string;
 
+  // Batch Add Modal
+  batchAddBtn: string;
+  batchModalTitle: string;
+  batchModalSubtitle: string;
+  batchLeftTitle: (count: number) => string;
+  batchRightTitle: (count: number) => string;
+  batchSearchPlaceholder: string;
+  batchGroupByCategory: string;
+  batchSortByDate: string;
+  batchAddNewBtn: string;
+  batchSaveBtn: (count: number) => string;
+  batchSavingBtn: string;
+  batchNoLeftItems: string;
+  batchEmptyRight: string;
+  batchExistingBadge: string;
+  batchNewBadge: string;
+  batchFooterHint: (count: number) => string;
+
+  // Template Editing
+  editTemplateBtn: string;
+  editTemplateTitle: string;
+  deleteTemplateBtn: string;
+  templateNameLabel: string;
+  templateDescLabel: string;
+  templateIconLabel: string;
+  templateTagLabel: string;
+  templateItemsLabel: (count: number) => string;
+  addItemToTemplateBtn: string;
+  saveTemplateChangesBtn: string;
+  emptyTemplateItemsHint: string;
+
   // Category Manager
   categoriesModalTitle: string;
   categoriesModalDesc: string;
@@ -376,6 +407,38 @@ export const translations: Record<SupportedLocale, TranslationSchema> = {
     deleteConfirmDesc: (title) => `Permanently delete "${title}" from the list?`,
     confirmCancelActionBtn: 'Yes, cancel',
     confirmDeleteActionBtn: 'Delete',
+
+    batchAddBtn: 'Batch Add',
+    batchModalTitle: 'Batch Add to Shopping List',
+    batchModalSubtitle: 'Pick past items on the left or create new ones — everything saves together with a single notification.',
+    batchLeftTitle: (count) => `All Past Items (${count})`,
+    batchRightTitle: (count) => `To Buy (${count})`,
+    batchSearchPlaceholder: 'Filter items...',
+    batchGroupByCategory: 'By Category',
+    batchSortByDate: 'By Last Action',
+    batchAddNewBtn: 'Stage Item',
+    batchSaveBtn: (count) => (count > 0 ? `Save (${count} new)` : 'Save'),
+    batchSavingBtn: 'Saving...',
+    batchNoLeftItems: 'All known items are already in your To Buy list.',
+    batchEmptyRight: 'Your To Buy list is empty. Click + on the left or add a new item above.',
+    batchExistingBadge: 'in list',
+    batchNewBadge: 'new',
+    batchFooterHint: (count) =>
+      count > 0
+        ? `${count} new item${count === 1 ? '' : 's'} will be saved in one batch with a single notification.`
+        : 'Pick items from the left or add new ones above to include them in the batch.',
+
+    editTemplateBtn: 'Edit',
+    editTemplateTitle: 'Edit Template',
+    deleteTemplateBtn: 'Delete',
+    templateNameLabel: 'Template Name',
+    templateDescLabel: 'Description',
+    templateIconLabel: 'Icon',
+    templateTagLabel: 'Tag',
+    templateItemsLabel: (count) => `Template Items (${count})`,
+    addItemToTemplateBtn: 'Add Item',
+    saveTemplateChangesBtn: 'Save Template',
+    emptyTemplateItemsHint: 'Add at least one item to this template.',
 
     categoryNames: {
       cat_produce: 'Produce',
@@ -591,6 +654,38 @@ export const translations: Record<SupportedLocale, TranslationSchema> = {
     confirmCancelActionBtn: 'Так, відмінити',
     confirmDeleteActionBtn: 'Видалити',
 
+    batchAddBtn: 'Додати списком',
+    batchModalTitle: 'Швидке пакетне додавання',
+    batchModalSubtitle: 'Оберіть товари зліва або додайте нові — все збережеться разом одним сповіщенням на телефон.',
+    batchLeftTitle: (count) => `Усі товари (${count})`,
+    batchRightTitle: (count) => `Потрібно купити (${count})`,
+    batchSearchPlaceholder: 'Фільтр товарів...',
+    batchGroupByCategory: 'За категоріями',
+    batchSortByDate: 'За датою дії',
+    batchAddNewBtn: 'До списку',
+    batchSaveBtn: (count) => (count > 0 ? `Зберегти (+${count})` : 'Зберегти'),
+    batchSavingBtn: 'Збереження...',
+    batchNoLeftItems: 'Усі відомі товари вже є у вашому списку покупок.',
+    batchEmptyRight: 'Список порожній. Натисніть + зліва або додайте новий товар вище.',
+    batchExistingBadge: 'вже у списку',
+    batchNewBadge: 'новий',
+    batchFooterHint: (count) =>
+      count > 0
+        ? `Буде збережено одним пакетом: ${count} поз. (одне спільне сповіщення на Android).`
+        : 'Оберіть товари зліва або додайте нові вище.',
+
+    editTemplateBtn: 'Редагувати',
+    editTemplateTitle: 'Редагувати шаблон',
+    deleteTemplateBtn: 'Видалити',
+    templateNameLabel: 'Назва шаблону',
+    templateDescLabel: 'Опис',
+    templateIconLabel: 'Іконка',
+    templateTagLabel: 'Тег',
+    templateItemsLabel: (count) => `Товари у шаблоні (${count})`,
+    addItemToTemplateBtn: 'Додати товар',
+    saveTemplateChangesBtn: 'Зберегти шаблон',
+    emptyTemplateItemsHint: 'Додайте хоча б один товар до шаблону.',
+
     categoryNames: {
       cat_produce: 'Овочі та фрукти',
       cat_dairy: 'Молочні продукти та яйця',
@@ -804,6 +899,38 @@ export const translations: Record<SupportedLocale, TranslationSchema> = {
     deleteConfirmDesc: (title) => `Удалить «${title}» из списка без возможности восстановления?`,
     confirmCancelActionBtn: 'Да, отменить',
     confirmDeleteActionBtn: 'Удалить',
+
+    batchAddBtn: 'Добавить списком',
+    batchModalTitle: 'Пакетное добавление товаров',
+    batchModalSubtitle: 'Нажимайте + слева или добавляйте новые позиции — всё сохранится за один раз с одним уведомлением.',
+    batchLeftTitle: (count) => `Все прошлые товары (${count})`,
+    batchRightTitle: (count) => `Нужно купить (${count})`,
+    batchSearchPlaceholder: 'Поиск товара...',
+    batchGroupByCategory: 'По категориям',
+    batchSortByDate: 'По дате действия',
+    batchAddNewBtn: 'В пачку',
+    batchSaveBtn: (count) => (count > 0 ? `Сохранить (+${count})` : 'Сохранить'),
+    batchSavingBtn: 'Сохранение...',
+    batchNoLeftItems: 'Все известные товары уже есть в списке «Нужно купить».',
+    batchEmptyRight: 'Список «Нужно купить» пуст. Нажмите + слева или добавьте новый товар выше.',
+    batchExistingBadge: 'в списке',
+    batchNewBadge: 'новый',
+    batchFooterHint: (count) =>
+      count > 0
+        ? `Будет добавлено одной пачкой: ${count} поз. (придёт одно уведомление на Android).`
+        : 'Нажмите + у товаров слева или добавьте новые позиции выше.',
+
+    editTemplateBtn: 'Редактировать',
+    editTemplateTitle: 'Редактировать шаблон',
+    deleteTemplateBtn: 'Удалить',
+    templateNameLabel: 'Название шаблона',
+    templateDescLabel: 'Описание',
+    templateIconLabel: 'Иконка',
+    templateTagLabel: 'Тег',
+    templateItemsLabel: (count) => `Позиции в шаблоне (${count})`,
+    addItemToTemplateBtn: 'Добавить позицию',
+    saveTemplateChangesBtn: 'Сохранить шаблон',
+    emptyTemplateItemsHint: 'Добавьте хотя бы один товар в шаблон.',
 
     categoryNames: {
       cat_produce: 'Овощи и фрукты',

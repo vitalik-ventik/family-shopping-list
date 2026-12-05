@@ -368,15 +368,17 @@ class FirebaseSyncManager {
       // 3. Templates Listener
       const tmplCol = collection(this.firestore, 'family_groups', groupId, 'templates');
       this.unsubscribeTemplates = onSnapshot(tmplCol, (snapshot) => {
-        if (!snapshot.empty) {
-          const tmpls: WeekendTemplate[] = [];
-          snapshot.forEach((d) => {
-            tmpls.push({ id: d.id, ...(d.data() as Omit<WeekendTemplate, 'id'>) });
-          });
-          this.cachedTemplates = tmpls;
-          this.saveLocalCache();
-          this.templatesListeners.forEach((l) => l([...tmpls]));
+        if (snapshot.empty && !this.initialSnapshotSeededGroups.has(groupId)) {
+          return;
         }
+        const tmpls: WeekendTemplate[] = [];
+        snapshot.forEach((d) => {
+          tmpls.push({ id: d.id, ...(d.data() as Omit<WeekendTemplate, 'id'>) });
+        });
+        tmpls.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+        this.cachedTemplates = tmpls;
+        this.saveLocalCache();
+        this.templatesListeners.forEach((l) => l([...tmpls]));
       });
 
       // 4. Schedules Listener
@@ -487,7 +489,8 @@ class FirebaseSyncManager {
     items.forEach((item) => {
       const key = item.title.trim().toLowerCase();
       if (!key) return;
-      const itemUsedAt = Math.max(item.completedAt || 0, item.createdAt || 0) || Date.now();
+      const itemUsedAt =
+        Math.max(item.completedAt || 0, item.cancelledAt || 0, item.createdAt || 0) || Date.now();
       const existing = byKey.get(key);
       if (!existing) {
         byKey.set(key, {
@@ -672,25 +675,115 @@ class FirebaseSyncManager {
     return id;
   }
 
+  public async addItemsBatch(itemsToCreate: Omit<ShoppingItem, 'id' | 'createdAt'>[]): Promise<string[]> {
+    if (itemsToCreate.length === 0) return [];
+
+    const baseTs = Date.now();
+    const newItems: ShoppingItem[] = itemsToCreate.map((item, idx) => ({
+      ...item,
+      id: `item_${baseTs}_${idx}_${Math.random().toString(36).substring(2, 7)}`,
+      createdAt: baseTs + idx,
+    }));
+
+    // Record recency in bulk without repeating intermediate localStorage writes
+    const byKey = new Map<string, RecentItem>();
+    this.cachedRecentItems.forEach((r) => {
+      const k = r.title.trim().toLowerCase();
+      if (k) byKey.set(k, r);
+    });
+    newItems.forEach((ni, idx) => {
+      const cleanTitle = ni.title.trim();
+      const k = cleanTitle.toLowerCase();
+      if (!k) return;
+      byKey.set(k, {
+        title: cleanTitle,
+        categoryId: ni.categoryId,
+        quantity: ni.quantity || 1,
+        unit: ni.unit || 'pcs',
+        lastUsedAt: baseTs + idx,
+      });
+    });
+    this.cachedRecentItems = Array.from(byKey.values())
+      .sort((a, b) => (b.lastUsedAt || 0) - (a.lastUsedAt || 0))
+      .slice(0, 500);
+    try {
+      localStorage.setItem(LOCAL_RECENT_ITEMS_KEY, JSON.stringify(this.cachedRecentItems));
+    } catch {
+      // ignore quota
+    }
+    this.recentItemsListeners.forEach((l) => l([...this.cachedRecentItems]));
+
+    if (this.currentConfig.mode === 'firebase' && this.firestore) {
+      try {
+        const groupId = (this.currentConfig.groupId || 'my-family').trim() || 'my-family';
+        const CHUNK_SIZE = 450;
+        for (let i = 0; i < newItems.length; i += CHUNK_SIZE) {
+          const chunk = newItems.slice(i, i + CHUNK_SIZE);
+          const batch = writeBatch(this.firestore);
+          chunk.forEach((ni) => {
+            const ref = doc(this.firestore!, 'family_groups', groupId, 'items', ni.id);
+            const { id: _, ...data } = ni;
+            batch.set(ref, sanitizeForFirestore(data));
+          });
+          await batch.commit();
+        }
+        this.notifyPushWorkerBatch(newItems, groupId);
+        return newItems.map((ni) => ni.id);
+      } catch (err) {
+        console.error('Firestore addItemsBatch failed, writing to local cache:', err);
+      }
+    }
+
+    // Local / Demo fallback
+    this.cachedItems = [...[...newItems].reverse(), ...this.cachedItems];
+    this.saveLocalCache();
+    this.itemsListeners.forEach((l) => l([...this.cachedItems]));
+    return newItems.map((ni) => ni.id);
+  }
+
   private notifyPushWorker(item: ShoppingItem, groupId: string) {
+    this.notifyPushWorkerBatch([item], groupId);
+  }
+
+  private notifyPushWorkerBatch(items: ShoppingItem[], groupId: string) {
     const workerUrl = (this.currentConfig.pushWorkerUrl || '').trim().replace(/\/+$/, '');
-    if (!workerUrl || typeof fetch !== 'function') return;
+    if (!workerUrl || typeof fetch !== 'function' || items.length === 0) return;
+
+    const first = items[0];
+    const payload =
+      items.length === 1
+        ? {
+            groupId,
+            projectId: this.currentConfig.projectId,
+            itemId: first.id,
+            itemTitle: first.title,
+            categoryId: first.categoryId || '',
+            note: first.note || '',
+            quantity: first.quantity || 1,
+            unit: first.unit || 'pcs',
+            urgent: Boolean(first.urgent),
+            addedBy: first.addedBy || '',
+          }
+        : {
+            groupId,
+            projectId: this.currentConfig.projectId,
+            itemTitle: first.title,
+            items: items.map((item) => ({
+              itemId: item.id,
+              itemTitle: item.title,
+              categoryId: item.categoryId || '',
+              note: item.note || '',
+              quantity: item.quantity || 1,
+              unit: item.unit || 'pcs',
+              urgent: Boolean(item.urgent),
+              addedBy: item.addedBy || '',
+            })),
+          };
 
     fetch(workerUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        groupId,
-        projectId: this.currentConfig.projectId,
-        itemId: item.id,
-        itemTitle: item.title,
-        categoryId: item.categoryId || '',
-        note: item.note || '',
-        quantity: item.quantity || 1,
-        unit: item.unit || 'pcs',
-        urgent: Boolean(item.urgent),
-        addedBy: item.addedBy || '',
-      }),
+      body: JSON.stringify(payload),
     }).catch(() => {
       // Best-effort instant push dispatch; background sync stays active as fallback
     });
@@ -740,9 +833,17 @@ class FirebaseSyncManager {
   public async cancelItem(id: string): Promise<void> {
     const target = this.cachedItems.find((i) => i.id === id);
     if (!target) return;
+    const now = Date.now();
+    this.recordRecentItem({
+      title: target.title,
+      categoryId: target.categoryId,
+      quantity: target.quantity || 1,
+      unit: target.unit || 'pcs',
+      lastUsedAt: now,
+    });
     await this.updateItem(id, {
       cancelled: true,
-      cancelledAt: Date.now(),
+      cancelledAt: now,
       completed: false,
       completedAt: null,
     });
@@ -751,6 +852,13 @@ class FirebaseSyncManager {
   public async restoreItem(id: string): Promise<void> {
     const target = this.cachedItems.find((i) => i.id === id);
     if (!target) return;
+    this.recordRecentItem({
+      title: target.title,
+      categoryId: target.categoryId,
+      quantity: target.quantity || 1,
+      unit: target.unit || 'pcs',
+      lastUsedAt: Date.now(),
+    });
     await this.updateItem(id, {
       cancelled: false,
       cancelledAt: null,
@@ -822,12 +930,22 @@ class FirebaseSyncManager {
   }
 
   // --- Weekend Template Master ---
-  public async applyTemplate(templateId: string, mode: 'merge' | 'replace' = 'merge'): Promise<number> {
+  public async applyTemplate(
+    templateId: string,
+    mode: 'merge' | 'replace' = 'merge',
+    selectedIndices?: number[]
+  ): Promise<number> {
     const template = this.cachedTemplates.find((t) => t.id === templateId);
     if (!template || template.items.length === 0) return 0;
 
-    const newItems: ShoppingItem[] = template.items.map((tmplItem, index) => ({
-      id: `item_tmpl_${Date.now()}_${index}_${Math.random().toString(36).substring(2, 6)}`,
+    const chosenTemplateItems = selectedIndices
+      ? template.items.filter((_, idx) => selectedIndices.includes(idx))
+      : template.items;
+    if (chosenTemplateItems.length === 0) return 0;
+
+    const baseTs = Date.now();
+    const newItems: ShoppingItem[] = chosenTemplateItems.map((tmplItem, index) => ({
+      id: `item_tmpl_${baseTs}_${index}_${Math.random().toString(36).substring(2, 6)}`,
       title: tmplItem.title,
       categoryId: tmplItem.categoryId,
       quantity: tmplItem.quantity,
@@ -836,7 +954,7 @@ class FirebaseSyncManager {
       urgent: tmplItem.urgent || false,
       estimatedPrice: tmplItem.estimatedPrice,
       completed: false,
-      createdAt: Date.now() + index * 10,
+      createdAt: baseTs + index * 10,
       addedBy: 'Template Master',
     }));
 
@@ -875,6 +993,7 @@ class FirebaseSyncManager {
         batch.set(tmplRef, { lastUsedAt: Date.now() }, { merge: true });
 
         await batch.commit();
+        this.notifyPushWorkerBatch(newItems, groupId);
         return newItems.length;
       } catch (err) {
         console.error('Firestore applyTemplate failed:', err);
@@ -888,7 +1007,7 @@ class FirebaseSyncManager {
     } else {
       // Merge: avoid exact duplicate titles if already uncompleted
       const existingUncompletedTitles = new Set(
-        this.cachedItems.filter((i) => !i.completed).map((i) => i.title.toLowerCase().trim())
+        this.cachedItems.filter((i) => !i.completed && !i.cancelled).map((i) => i.title.toLowerCase().trim())
       );
       const itemsToAdd = newItems.filter((i) => !existingUncompletedTitles.has(i.title.toLowerCase().trim()));
       updatedList = [...itemsToAdd, ...this.cachedItems];
@@ -927,6 +1046,28 @@ class FirebaseSyncManager {
     this.saveLocalCache();
     this.templatesListeners.forEach((l) => l([...this.cachedTemplates]));
     return id;
+  }
+
+  public async updateTemplate(
+    id: string,
+    updates: Partial<Omit<WeekendTemplate, 'id' | 'createdAt'>>
+  ): Promise<void> {
+    const payload = { ...updates, customized: true };
+    if (this.currentConfig.mode === 'firebase' && this.firestore) {
+      try {
+        const ref = doc(this.firestore, 'family_groups', this.currentConfig.groupId, 'templates', id);
+        await setDoc(ref, sanitizeForFirestore(payload), { merge: true });
+        return;
+      } catch (err) {
+        console.error('Firestore updateTemplate failed:', err);
+      }
+    }
+
+    this.cachedTemplates = this.cachedTemplates.map((t) =>
+      t.id === id ? { ...t, ...payload } : t
+    );
+    this.saveLocalCache();
+    this.templatesListeners.forEach((l) => l([...this.cachedTemplates]));
   }
 
   public async deleteTemplate(id: string): Promise<void> {

@@ -58,6 +58,7 @@ export interface WeekendTemplate {
   items: WeekendTemplateItem[];
   createdAt: number;
   lastUsedAt?: number;
+  customized?: boolean;
 }
 
 export interface NotificationSchedule {
