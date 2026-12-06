@@ -1,6 +1,9 @@
-# Keep data models & BuildConfig intact for R8 release builds
+# Keep data models, raw audio resources & BuildConfig intact for R8 release builds
 -keep class com.familyshopping.app.data.model.** { *; }
 -keep class com.familyshopping.app.BuildConfig { *; }
+-keep class **.R$raw {
+    public static final int *;
+}
 
 # Keep ZXing / Firebase / Coroutines safe under R8
 -dontwarn javax.annotation.**

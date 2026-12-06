@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -20,10 +21,68 @@ import com.familyshopping.app.data.model.ShoppingItem
 import com.familyshopping.app.ui.AppStrings
 
 object ShoppingNotifier {
-    const val CHANNEL_ID = "shopping_updates_channel_v3"
-    private const val LEGACY_CHANNEL_ID = "shopping_updates_channel"
-    private const val LEGACY_CHANNEL_ID_V2 = "shopping_updates_channel_v2"
+    const val CHANNEL_ID = "shopping_updates_channel_v4"
+    const val REMINDER_CHANNEL_ID = "shopping_reminders_channel_v4"
     private const val CHANNEL_NAME = "FamilyCart Updates"
+    private const val REMINDER_CHANNEL_NAME = "Shopping List Reminders"
+
+    private val LEGACY_CHANNEL_IDS = listOf(
+        "shopping_updates_channel",
+        "shopping_updates_channel_v2",
+        "shopping_updates_channel_v3",
+        "shopping_reminders_channel",
+        "shopping_reminders_channel_v2",
+        "shopping_reminders_channel_v3"
+    )
+
+    fun notificationSoundUri(context: Context): Uri {
+        val rawResId = R.raw.familycart_chime
+        val resources = context.resources
+        return Uri.Builder()
+            .scheme(ContentResolver.SCHEME_ANDROID_RESOURCE)
+            .authority(resources.getResourcePackageName(rawResId))
+            .appendPath(resources.getResourceTypeName(rawResId))
+            .appendPath(resources.getResourceEntryName(rawResId))
+            .build()
+    }
+
+    fun ensureNotificationChannels(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val notificationManager =
+            context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+        LEGACY_CHANNEL_IDS.forEach { legacyId ->
+            notificationManager.deleteNotificationChannel(legacyId)
+        }
+
+        val soundUri = notificationSoundUri(context)
+        val audioAttributes = AudioAttributes.Builder()
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+            .build()
+
+        val updatesChannel = NotificationChannel(
+            CHANNEL_ID,
+            CHANNEL_NAME,
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "Instant notifications when family members add shopping items"
+            enableVibration(true)
+            setSound(soundUri, audioAttributes)
+        }
+        notificationManager.createNotificationChannel(updatesChannel)
+
+        val remindersChannel = NotificationChannel(
+            REMINDER_CHANNEL_ID,
+            REMINDER_CHANNEL_NAME,
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "Smart reminders for pending family shopping items"
+            enableVibration(true)
+            setSound(soundUri, audioAttributes)
+        }
+        notificationManager.createNotificationChannel(remindersChannel)
+    }
 
     fun showNewItemsNotification(context: Context, newItems: List<ShoppingItem>) {
         if (newItems.isEmpty()) return
@@ -38,29 +97,9 @@ object ShoppingNotifier {
             if (!granted) return
         }
 
+        ensureNotificationChannels(context)
         val notificationManager =
             context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-
-        val soundUri = Uri.parse("android.resource://${context.packageName}/${R.raw.familycart_chime}")
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            notificationManager.deleteNotificationChannel(LEGACY_CHANNEL_ID)
-            notificationManager.deleteNotificationChannel(LEGACY_CHANNEL_ID_V2)
-            val audioAttributes = AudioAttributes.Builder()
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
-                .build()
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                CHANNEL_NAME,
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = "Instant notifications when family members add shopping items"
-                enableVibration(true)
-                setSound(soundUri, audioAttributes)
-            }
-            notificationManager.createNotificationChannel(channel)
-        }
 
         val lang = prefs.getLanguage()
         val categoryMap = prefs.getCachedCategories().associateBy { it.id }
@@ -90,7 +129,6 @@ object ShoppingNotifier {
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_shopping)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setSound(soundUri)
             .setContentIntent(pendingIntent)
             .setAutoCancel(true)
 

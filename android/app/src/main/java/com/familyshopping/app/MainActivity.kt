@@ -38,6 +38,7 @@ import com.familyshopping.app.data.local.PreferencesManager
 import com.familyshopping.app.data.model.ShoppingItem
 import com.familyshopping.app.data.repository.ShoppingRepository
 import com.familyshopping.app.notifications.NotificationScheduler
+import com.familyshopping.app.notifications.ShoppingNotifier
 import com.familyshopping.app.ui.AppStrings
 import com.familyshopping.app.ui.screens.NotificationScheduleScreen
 import com.familyshopping.app.ui.screens.SettingsScreen
@@ -63,6 +64,7 @@ class MainActivity : ComponentActivity() {
         repository = ShoppingRepository(this)
         prefs = PreferencesManager(this)
         SoundEffectPlayer.preload(this)
+        ShoppingNotifier.ensureNotificationChannels(this)
         ensureNotificationPermission()
 
         setContent {

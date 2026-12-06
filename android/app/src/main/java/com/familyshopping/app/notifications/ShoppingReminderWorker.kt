@@ -1,13 +1,9 @@
 package com.familyshopping.app.notifications
 
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.media.AudioAttributes
-import android.net.Uri
-import android.os.Build
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
@@ -35,10 +31,7 @@ class ShoppingReminderWorker(
 
     companion object {
         const val TAG = "ShoppingReminderWorker"
-        const val CHANNEL_ID = "shopping_reminders_channel_v3"
-        private const val LEGACY_CHANNEL_ID = "shopping_reminders_channel"
-        private const val LEGACY_CHANNEL_ID_V2 = "shopping_reminders_channel_v2"
-        const val CHANNEL_NAME = "Shopping List Reminders"
+        const val CHANNEL_ID = ShoppingNotifier.REMINDER_CHANNEL_ID
         const val KEY_SCHEDULE_ID = "schedule_id"
         const val KEY_SCHEDULE_TITLE = "schedule_title"
         const val KEY_CATEGORY_IDS = "category_ids"
@@ -127,28 +120,8 @@ class ShoppingReminderWorker(
     }
 
     private fun showNotification(scheduleTitle: String, pendingItemNames: List<String>) {
+        ShoppingNotifier.ensureNotificationChannels(context)
         val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val soundUri = Uri.parse("android.resource://${context.packageName}/${R.raw.familycart_chime}")
-
-        // Create Notification Channel for Android 8.0+
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            notificationManager.deleteNotificationChannel(LEGACY_CHANNEL_ID)
-            notificationManager.deleteNotificationChannel(LEGACY_CHANNEL_ID_V2)
-            val audioAttributes = AudioAttributes.Builder()
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
-                .build()
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                CHANNEL_NAME,
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = "Smart reminders for pending family shopping items"
-                enableVibration(true)
-                setSound(soundUri, audioAttributes)
-            }
-            notificationManager.createNotificationChannel(channel)
-        }
 
         // Tap action opens MainActivity
         val intent = Intent(context, MainActivity::class.java).apply {
@@ -180,7 +153,6 @@ class ShoppingReminderWorker(
             .setContentText(summaryText)
             .setStyle(inboxStyle)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setSound(soundUri)
             .setContentIntent(pendingIntent)
             .setAutoCancel(true)
             .build()
